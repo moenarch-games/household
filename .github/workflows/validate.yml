@@ -114,7 +114,7 @@ jobs:
 
   merge-ready:
     name: merge-ready
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [scope, rust, page]
     runs-on: ubuntu-latest
     timeout-minutes: 5

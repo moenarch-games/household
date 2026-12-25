@@ -58,7 +58,7 @@ correction.
   above, any of the household's people. *Recommendation:* keep this alone; on a server let each
   player also choose one person as theirs, whom only they direct.
 - **Q8** Which needs and traits do people have? *Interim:* food, sleep, washing, toilet, fun, company
-  and ease; eleven traits, two or three each, which change how fast a need falls and what somebody
+  and ease; ten traits, two or three each, which change how fast a need falls and what somebody
   likes to do. *Recommendation:* keep the seven needs, and add depth through traits, skills and
   memories rather than more bars.
 - **Q9** How free are people? *Interim:* they decide for themselves whenever nobody has told them

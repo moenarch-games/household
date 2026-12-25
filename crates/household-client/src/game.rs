@@ -1221,6 +1221,26 @@ impl Game {
         self.selected = found.map(|(&id, _)| id);
     }
 
+    /// Tells the selected person to do what goes by these words, with whatever offers it first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn tell_in_words(&mut self, words: &str) -> Result<(), String> {
+        let objects: Vec<_> = (self.sim.lot(self.lot).into_iter())
+            .flat_map(|lot| lot.objects.keys().copied())
+            .collect();
+        let what = objects.iter().find_map(|&id| {
+            let all = choices::choices(&self.sim, self.lot, self.selected, Hit::Object(id));
+            all.into_iter().find_map(|(name, _, deed)| match deed {
+                choices::Deed::Tell(what) if name == words => Some(what),
+                _ => None,
+            })
+        });
+        let (Some(person), Some(what)) = (self.selected, what) else {
+            return Err(format!("nobody can be told to {words:?}"));
+        };
+        self.command(Command::Order { person, what });
+        Ok(())
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_bare(&mut self, bare: bool) {
         self.bare = bare;

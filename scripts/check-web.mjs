@@ -98,7 +98,12 @@ try {
     await page.mouse.click(...zone(s, name).at, { delay: 40 });
     return s;
   };
-  const corner = async (x, y) => (await state()).tiles[y][x];
+  const corner = async (x, y) => {
+    const s = await state();
+    const [left, top] = s.tiles[y][x];
+    check(`corner ${x}, ${y} of the lot is out of sight at ${left}, ${top}`, left > 0 && left < 960 && top > 0 && top < 540);
+    return [left, top];
+  };
   const check = (what, holds) => {
     if (!holds) throw new Error(what);
   };
@@ -147,6 +152,11 @@ try {
   await press("Shelf(Walls)");
   await press("Tool(Wall)");
   const deep = before.tiles.length - 1;
+  // From farther away, to have the whole lot in sight.
+  await page.mouse.move(480, 300);
+  for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 400);
+  await until("the whole lot", (s) => s.tiles[deep - 1].every(([, top]) => top < 500), 20);
+  await page.waitForTimeout(1500);
   await page.mouse.move(...(await corner(4, deep - 1)));
   await page.mouse.down();
   await page.mouse.move(...(await corner(6, deep - 1)), { steps: 3 });

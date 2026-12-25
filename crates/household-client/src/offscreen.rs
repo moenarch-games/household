@@ -24,6 +24,8 @@ pub struct Args {
     turn: f32,
     pitch: f32,
     select: Option<String>,
+    /// What the selected person is told to do, one after the other, in the menu's words.
+    tell: Vec<String>,
     walls: Option<Walls>,
     /// Files to bring along: pictures or a home.
     files: Vec<PathBuf>,
@@ -42,7 +44,7 @@ pub struct Args {
 
 const USAGE: &str = "usage: household-client [--screenshot FILE [--at DAY:HOUR:MINUTE] [--until WORDS] \
     [--size WxH] [--look X,Y] [--distance M] [--turn DEGREES] [--pitch DEGREES] [--select NAME] \
-    [--walls cut|up|down] [--file PICTURE|HOME]... [--hang X,Y] [--wall X,Y:X,Y] [--hold KIND:X,Y] \
+    [--tell WORDS]... [--walls cut|up|down] [--file PICTURE|HOME]... [--hang X,Y] [--wall X,Y:X,Y] [--hold KIND:X,Y] \
     [--click X,Y,Z] [--open help|files]... [--no-panels] [--write-home]]";
 
 fn list(text: &str) -> Option<Vec<f32>> {
@@ -100,6 +102,7 @@ impl Args {
             "--turn" => self.turn = value.parse::<f32>().ok()?.to_radians(),
             "--pitch" => self.pitch = value.parse::<f32>().ok()?.to_radians(),
             "--select" => self.select = Some(value.into()),
+            "--tell" => self.tell.push(value.into()),
             "--walls" => {
                 self.walls = Some(match value {
                     "cut" => Walls::Cut,
@@ -194,6 +197,12 @@ pub fn run(args: &Args) -> Result<(), String> {
     game.sim().take_events();
     if let Some(name) = &args.select {
         game.select_named(name);
+    }
+    for words in &args.tell {
+        game.tell_in_words(words)?;
+    }
+    if !args.tell.is_empty() {
+        (0..3 * MINUTE).for_each(|_| game.sim().step());
     }
     game.set_walls(args.walls.unwrap_or(Walls::Cut));
     game.pose(look, args.distance, args.turn, args.pitch);

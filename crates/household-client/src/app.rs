@@ -10,7 +10,7 @@ use render_engine::glam::Vec2;
 use std::sync::Arc;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::PhysicalKey;
@@ -249,7 +249,7 @@ impl ApplicationHandler<Ready> for App {
         #[cfg(not(target_arch = "wasm32"))]
         let attributes = Window::default_attributes()
             .with_title("Household")
-            .with_inner_size(LogicalSize::new(1280, 720));
+            .with_inner_size(winit::dpi::LogicalSize::new(1280, 720));
         #[cfg(target_arch = "wasm32")]
         let attributes = {
             use winit::platform::web::WindowAttributesExtWebSys;

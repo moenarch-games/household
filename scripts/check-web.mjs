@@ -113,21 +113,24 @@ try {
 
   // Somebody is told to do something and does it.
   const who = loaded.people.find((p) => p.at) ?? loaded.people[0];
-  await press(`Person(PersonId(${who.id}))`);
+  // Pressing the one who is selected already would make the camera follow them.
+  if (loaded.selected !== who.id) await press(`Person(PersonId(${who.id}))`);
   await until("the selection", (s) => s.selected === who.id);
   let menu = null;
   for (const kind of ["bookshelf", "plant", "fridge", "sofa", "basin"]) {
     for (const thing of (await state()).objects.filter((o) => o.kind === kind)) {
       await page.mouse.click(...thing.at, { delay: 40 });
-      menu = await until("a menu", (s) => s.menu, 8).catch(() => null);
+      menu = await until("a menu", (s) => s.menu?.some((words) => !/^Go/.test(words)), 8).catch(() => null);
       if (menu) break;
+      // Another press puts a menu that is of no use away.
+      if ((await state()).menu) await page.mouse.click(...thing.at, { delay: 40 });
     }
     if (menu) break;
   }
   check("nothing offers anything", menu);
   console.log(`${who.name} may: ${menu.menu.join(", ")}`);
   await picture("menu");
-  await press("Choose(0)");
+  await press(`Choose(${menu.menu.findIndex((words) => !/^Go/.test(words))})`);
   const me = (s) => s.people.find((p) => p.id === who.id);
   const told = await until("the task in the queue", (s) => me(s).queue.some((t) => t.told));
   const task = me(told).queue.find((t) => t.told).what;
@@ -168,9 +171,9 @@ try {
   await page.mouse.click((ax + bx) / 2, (ay + by) / 2, { delay: 40 });
   await until("the plant", (s) => s.objects.length === before.objects.length + 1);
 
-  await find(/^Tool\(Piece\(.*"rug.picture"/);
+  // Taking it up without a picture asks for one.
   const chooser = page.waitForEvent("filechooser", { timeout: 60_000 });
-  await press("BringPicture");
+  await find(/^Tool\(Piece\(.*"rug.picture"/);
   await (await chooser).setFiles({ name: "stripes.png", mimeType: "image/png", buffer: stripes(320, 240) });
   await until("the picture", (s) => s.pictures === 1);
   const [cx, cy] = await corner(11, deep - 2);

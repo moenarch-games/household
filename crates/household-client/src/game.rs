@@ -466,7 +466,7 @@ impl Game {
     // ---- building ----
 
     fn toggle_build(&mut self) {
-        self.menu = None;
+        (self.menu, self.follows) = (None, false);
         if self.building.is_some() {
             self.leave_build();
         } else {

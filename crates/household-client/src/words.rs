@@ -1,0 +1,333 @@
+//! What is said about people and things: what somebody is doing, what comes next, why, and what
+//! troubles them. Always on the screen, so short.
+
+use household_sim::catalogue::{Need, Service};
+use household_sim::home::{LotId, ThingKind};
+use household_sim::person::{LOW, Moment, Person, PersonId, Trait, Whereabouts};
+use household_sim::survey::Trouble;
+use household_sim::task::{Activity, Manner, Setback, Step, Task, Why};
+use household_sim::world::World;
+
+pub fn need(need: Need) -> &'static str {
+    match need {
+        Need::Food => "Food",
+        Need::Sleep => "Sleep",
+        Need::Wash => "Clean",
+        Need::Toilet => "Toilet",
+        Need::Fun => "Joy",
+        Need::Company => "Company",
+        Need::Ease => "Ease",
+    }
+}
+
+fn lacking(need: Need) -> &'static str {
+    match need {
+        Need::Food => "hungry",
+        Need::Sleep => "tired",
+        Need::Wash => "feels grubby",
+        Need::Toilet => "needs the toilet",
+        Need::Fun => "bored",
+        Need::Company => "wants company",
+        Need::Ease => "wants to sit down",
+    }
+}
+
+pub fn trait_name(one: Trait) -> &'static str {
+    match one {
+        Trait::Sociable => "sociable",
+        Trait::Reserved => "reserved",
+        Trait::Tidy => "tidy",
+        Trait::Careless => "careless",
+        Trait::Bookish => "bookish",
+        Trait::Gourmand => "loves food",
+        Trait::EarlyRiser => "early riser",
+        Trait::NightOwl => "night owl",
+        Trait::Creative => "creative",
+        Trait::Restless => "restless",
+    }
+}
+
+fn moment(what: Moment) -> &'static str {
+    match what {
+        Moment::GoodTalk => "had a good talk",
+        Moment::BadTalk => "a talk went badly",
+        Moment::GoodMeal => "ate well",
+        Moment::PlainMeal => "the food was poor",
+        Moment::AteStanding => "had to eat standing",
+        Moment::SleptWell => "slept well",
+        Moment::SleptBadly => "slept badly",
+        Moment::SleptOnFloor => "slept on the floor",
+        Moment::Woken => "was woken up",
+        Moment::Watched => "had no privacy",
+        Moment::Accident => "did not get to the toilet",
+        Moment::NiceRoom => "likes this room",
+        Moment::Mess => "the room is a mess",
+        Moment::Paid => "was paid",
+        Moment::MissedWork => "missed work",
+        Moment::Sold => "sold a picture",
+        Moment::Alone => "feels alone",
+    }
+}
+
+pub fn manner(manner: Manner) -> &'static str {
+    match manner {
+        Manner::Chat => "Chat",
+        Manner::Joke => "Joke",
+        Manner::Listen => "Ask how they are",
+        Manner::Quarrel => "Have it out",
+    }
+}
+
+pub fn setback(because: Setback) -> &'static str {
+    match because {
+        Setback::NoWay => "there is no way there",
+        Setback::Taken => "somebody is using it",
+        Setback::Occupied => "somebody wants to be alone there",
+        Setback::Gone => "it is not there any more",
+        Setback::NothingToEat => "there is nothing to eat",
+        Setback::NoStove => "there is no stove",
+        Setback::NoFridge => "there is no fridge",
+        Setback::NoSink => "there is no sink",
+        Setback::NoMoney => "there is no money for it",
+        Setback::NotNow => "it is a bad moment",
+        Setback::Pressing => "something was more pressing",
+        Setback::Cancelled => "it was called off",
+        Setback::Moved => "the house was changed",
+    }
+}
+
+/// A task as something one means to do: "cook for everybody".
+pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
+    match *what {
+        Activity::Use { object, offer } => {
+            let offer = world.offer(lot, Some((object, offer)));
+            let Some((kind, offer)) = offer else {
+                return "something that is gone".into();
+            };
+            let verb = offer.verb.as_deref().unwrap_or(&offer.doing);
+            if verb == "Use it" {
+                format!("use the {}", kind.name.to_lowercase())
+            } else {
+                lower(verb)
+            }
+        }
+        Activity::Cook { .. } => "cook for everybody".into(),
+        Activity::Snack { .. } => "have a bite from the fridge".into(),
+        Activity::Eat { .. } => "eat".into(),
+        Activity::Clear { .. } => "wash up".into(),
+        Activity::Talk { with, manner } => {
+            let name = world.person(with).map_or("somebody", |p| &p.name);
+            match manner {
+                Manner::Chat => format!("chat with {name}"),
+                Manner::Joke => format!("joke with {name}"),
+                Manner::Listen => format!("ask how {name} is"),
+                Manner::Quarrel => format!("have it out with {name}"),
+            }
+        }
+        Activity::Work => "go to work".into(),
+        Activity::Go { .. } => "go there".into(),
+        Activity::Drop => "drop asleep".into(),
+        Activity::Linger => "look about".into(),
+    }
+}
+
+fn lower(text: &str) -> String {
+    let mut letters = text.chars();
+    letters
+        .next()
+        .map_or(String::new(), |c| c.to_lowercase().chain(letters).collect())
+}
+
+pub fn upper(text: &str) -> String {
+    let mut letters = text.chars();
+    letters
+        .next()
+        .map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
+}
+
+/// What somebody is doing this moment.
+pub fn doing(world: &World, person: &Person) -> String {
+    let lot = match person.at {
+        Whereabouts::Work { until, .. } => {
+            return format!("At work until {}", clock(until * 6 / 60 % (24 * 60)));
+        }
+        Whereabouts::Lot(lot) => lot,
+    };
+    let heard = person.heeds.and_then(|by| world.person(by));
+    let Some(task) = person.queue.first() else {
+        return "Looking about".into();
+    };
+    if let (Some(by), true) = (heard, task.acting().is_none()) {
+        return format!("Listening to {}", by.name);
+    }
+    match &task.step {
+        Step::Wait { because, .. } => return format!("Waiting: {}", setback(*because)),
+        Step::Walk { way, .. } if !way.is_empty() => {
+            return format!("On the way to {}", plan(world, lot, &task.what));
+        }
+        _ => {}
+    }
+    let stage = task.stage;
+    match task.what {
+        Activity::Use { object, offer } => {
+            let offer = world.offer(lot, Some((object, offer)));
+            offer.map_or("Busy".into(), |(_, offer)| upper(&offer.doing))
+        }
+        Activity::Cook { .. } => match stage {
+            0 => "Taking out groceries".into(),
+            1 => "Chopping vegetables".into(),
+            2 => "Cooking for everybody".into(),
+            _ => "Serving up".into(),
+        },
+        Activity::Snack { .. } => "Having a bite".into(),
+        Activity::Eat { .. } => {
+            if stage == 0 {
+                "Taking a plate".into()
+            } else {
+                "Eating".into()
+            }
+        }
+        Activity::Clear { .. } => {
+            if stage == 0 {
+                "Clearing the table".into()
+            } else {
+                "Washing up".into()
+            }
+        }
+        Activity::Talk { with, manner } => {
+            let name = world.person(with).map_or("somebody", |p| &p.name);
+            match manner {
+                Manner::Quarrel => format!("Quarrelling with {name}"),
+                Manner::Joke => format!("Joking with {name}"),
+                Manner::Listen => format!("Asking how {name} is"),
+                Manner::Chat => format!("Chatting with {name}"),
+            }
+        }
+        Activity::Work => "Leaving for work".into(),
+        Activity::Go { .. } => "Standing there as told".into(),
+        Activity::Drop => "Asleep on the floor".into(),
+        Activity::Linger => "Looking about".into(),
+    }
+}
+
+/// Why somebody does it.
+pub fn why(task: &Task) -> &'static str {
+    match task.why {
+        Why::Told => "you asked",
+        Why::Needs(need) => lacking(need),
+        Why::Habit => "nothing presses",
+        Why::Duty => "work begins soon",
+        Why::Chore => "it has to be done",
+    }
+}
+
+/// What troubles somebody most now.
+pub fn trouble(world: &World, person: &Person) -> Option<String> {
+    let mut lacks: Vec<(i32, Need)> = Need::ALL.map(|need| (person.needs.of(need), need)).to_vec();
+    lacks.retain(|&(has, _)| has < LOW);
+    lacks.sort();
+    let mut words: Vec<&str> = lacks
+        .iter()
+        .take(2)
+        .map(|&(_, need)| lacking(need))
+        .collect();
+    if person.lot().is_some() && world.is_asleep(person) {
+        words.retain(|&word| word != lacking(Need::Sleep));
+    }
+    let felt = person.felt.iter().filter(|f| f.what.weight().0 <= -5);
+    if let Some(worst) = felt.min_by_key(|f| f.what.weight().0) {
+        words.push(moment(worst.what));
+    }
+    (!words.is_empty()).then(|| upper(&words.join(", ")))
+}
+
+/// What somebody still feels, the strongest first.
+pub fn feels(person: &Person) -> Vec<(&'static str, bool)> {
+    let mut felt: Vec<_> = person.felt.iter().map(|f| f.what).collect();
+    felt.sort_by_key(|what| -what.weight().0.abs());
+    felt.into_iter()
+        .map(|what| (moment(what), what.weight().0 > 0))
+        .collect()
+}
+
+pub fn mood(mood: i32) -> &'static str {
+    match mood {
+        ..20 => "miserable",
+        20..40 => "low",
+        40..58 => "so-so",
+        58..75 => "well",
+        _ => "very well",
+    }
+}
+
+pub fn relation(world: &World, person: &Person, other: PersonId) -> &'static str {
+    let feeling = person.feelings.get(&other).copied().unwrap_or_default();
+    let family = world.person(other).is_some();
+    match (feeling.liking, feeling.known) {
+        _ if !family => "somebody from before",
+        (_, ..15) => "hardly knows",
+        (..-40, _) => "cannot stand",
+        (-40..-10, _) => "is cross with",
+        (-10..25, _) => "gets on with",
+        (25..60, _) => "likes",
+        _ => "is close to",
+    }
+}
+
+pub fn clock(minutes: u64) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+pub const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+fn service(service: Service) -> &'static str {
+    match service {
+        Service::ColdStore => "fridge",
+        Service::Worktop => "worktop",
+        Service::Hob => "stove",
+        Service::WashUp => "kitchen sink",
+        Service::Table => "table",
+        Service::Seat => "seat",
+        Service::Bed => "bed",
+        Service::Toilet => "toilet",
+        Service::Wash => "place to wash",
+        Service::Books => "books",
+        Service::Show => "television",
+    }
+}
+
+pub fn home_trouble(world: &World, lot: LotId, trouble: &Trouble) -> String {
+    let name = |object| {
+        let found = world
+            .lot(lot)
+            .and_then(|l| l.object(world.catalogue(), object));
+        found.map_or("something".into(), |(_, kind)| kind.name.to_lowercase())
+    };
+    match *trouble {
+        Trouble::ShutIn(id) => {
+            let name = world.person(id).map_or("Somebody", |p| &p.name);
+            format!("{name} is shut in: a door is needed")
+        }
+        Trouble::NoWayTo(object) => format!("Nobody can get to the {}", name(object)),
+        Trouble::NotPrivate(object) => format!("The {} wants a room with a door", name(object)),
+        Trouble::Missing(what) => format!("There is no {} anybody can use", service(what)),
+        Trouble::Beds(1) => "One bed too few".into(),
+        Trouble::Beds(few) => format!("{few} beds too few"),
+    }
+}
+
+pub fn thing(kind: &ThingKind) -> String {
+    match kind {
+        ThingKind::Meal { portions, .. } => format!("A cooked meal, {portions} left"),
+        ThingKind::Helping { .. } => "Somebody's plate".into(),
+        ThingKind::Dirty { .. } => "Dirty dishes".into(),
+    }
+}

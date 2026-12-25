@@ -1,0 +1,671 @@
+//! A neighbourhood: lots with homes, the households in them, and the players who look after them.
+//! It changes only through [`World::apply`], one command of one player at a time, and
+//! [`World::tick`]. Everything that decides what happens is in [`State`].
+
+use crate::build::Build;
+use crate::catalogue::Catalogue;
+use crate::chance::{Chance, hash};
+use crate::grid::Tile;
+use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
+use crate::person::{DAY, HOUR, MINUTE, Moment, Person, PersonId};
+use crate::picture::{PictureId, PictureMeta};
+use crate::plan::Plan;
+use crate::task::{Activity, Setback, Step, Task, Why};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+/// Ticks in a second of real time. At normal speed each is one step of the game's time.
+pub const TICKS_PER_SECOND: u32 = 10;
+
+/// Whoever plays, as the host knows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PlayerId(pub u64);
+
+/// How fast time passes.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub enum Speed {
+    Paused,
+    #[default]
+    Normal,
+    Fast,
+    Faster,
+}
+
+impl Speed {
+    pub const ALL: [Self; 4] = [Self::Paused, Self::Normal, Self::Fast, Self::Faster];
+
+    /// Steps of the game's time in a tick.
+    #[must_use]
+    pub const fn steps(self) -> u32 {
+        match self {
+            Self::Paused => 0,
+            Self::Normal => 1,
+            Self::Fast => 3,
+            Self::Faster => 10,
+        }
+    }
+}
+
+/// A player's place in the world.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    /// The household they look after.
+    pub household: HouseholdId,
+    /// The speed they ask for.
+    pub wish: Speed,
+    /// Whether they are here now.
+    pub here: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Household {
+    pub name: String,
+    pub money: i32,
+    /// Bills that could not be paid.
+    pub owed: i32,
+    /// The pictures they have brought along.
+    #[serde(with = "pairs")]
+    pub pictures: BTreeMap<PictureId, PictureMeta>,
+}
+
+/// Everything there is, in one piece: what is saved, hashed and sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    /// Ticks since the beginning, whatever the speed.
+    pub tick: u64,
+    /// Steps of the game's time since midnight before the first day, a Monday.
+    pub step: u64,
+    pub chance: Chance,
+    #[serde(with = "pairs")]
+    pub lots: BTreeMap<LotId, Lot>,
+    #[serde(with = "pairs")]
+    pub households: BTreeMap<HouseholdId, Household>,
+    #[serde(with = "pairs")]
+    pub people: BTreeMap<PersonId, Person>,
+    #[serde(with = "pairs")]
+    pub players: BTreeMap<PlayerId, Seat>,
+    /// The next number for anything that needs one.
+    pub next: u32,
+}
+
+/// What a player can ask for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Command {
+    /// Tells somebody to do something, after what they were told before.
+    Order {
+        person: PersonId,
+        what: Activity,
+    },
+    /// Takes a task back.
+    Cancel {
+        person: PersonId,
+        task: u32,
+    },
+    /// Moves a task to another place in somebody's queue.
+    Shift {
+        person: PersonId,
+        task: u32,
+        to: u8,
+    },
+    /// Asks for another speed. The world decides, see [`World::speed`].
+    Speed(Speed),
+    Build {
+        lot: LotId,
+        what: Build,
+    },
+    Lamp {
+        lot: LotId,
+        object: ObjectId,
+        switch: Switch,
+    },
+    /// Brings a picture along, to hang or lay in the home. The bytes stay outside the world.
+    Bring(PictureMeta),
+}
+
+/// Why a command was not carried out. Nothing has changed then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Refusal {
+    /// The player does not play here.
+    Stranger,
+    /// It belongs to another household.
+    NotYours,
+    /// There is no such person, thing or kind.
+    Unknown,
+    /// They cannot do that there.
+    NotPossible,
+    QueueFull,
+    OffTheLot,
+    /// Something stands there.
+    InTheWay,
+    /// It needs a wall behind it.
+    NeedsWall,
+    /// There is no wall to change.
+    NoWall,
+    /// Something hangs on that wall.
+    WallInUse,
+    TooDear,
+    /// It needs a picture of the player's.
+    NeedsPicture,
+    TooManyPictures,
+    TooMuch,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Stranger => "you do not play here",
+            Self::NotYours => "that is another household's",
+            Self::Unknown => "there is no such thing",
+            Self::NotPossible => "that cannot be done",
+            Self::QueueFull => "they have enough to do",
+            Self::OffTheLot => "that is not on the lot",
+            Self::InTheWay => "something is in the way",
+            Self::NeedsWall => "it needs a wall behind it",
+            Self::NoWall => "there is no wall",
+            Self::WallInUse => "something hangs on that wall",
+            Self::TooDear => "there is not enough money",
+            Self::NeedsPicture => "choose a picture first",
+            Self::TooManyPictures => "there are enough pictures",
+            Self::TooMuch => "that is too much at once",
+        })
+    }
+}
+
+/// Something worth telling. Events are not part of the state: whoever shows or counts them takes
+/// them after each tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Somebody had to give something up.
+    Setback {
+        person: PersonId,
+        what: Activity,
+        because: Setback,
+        told: bool,
+    },
+    /// Somebody finished something.
+    Done {
+        person: PersonId,
+        what: Activity,
+    },
+    /// A round of a talk went well or badly.
+    Said {
+        person: PersonId,
+        with: PersonId,
+        well: bool,
+    },
+    Paid {
+        person: PersonId,
+        amount: i32,
+    },
+    Sold {
+        person: PersonId,
+        amount: i32,
+    },
+    Bills {
+        household: HouseholdId,
+        amount: i32,
+        owed: i32,
+    },
+    MissedWork(PersonId),
+    LeftForWork(PersonId),
+    CameHome(PersonId),
+    FellAsleep(PersonId),
+    Accident(PersonId),
+    Woken(PersonId),
+}
+
+/// The world, what is worked out from it, and the catalogue it is furnished from.
+#[derive(Clone, Debug)]
+pub struct World {
+    pub state: State,
+    catalogue: Arc<Catalogue>,
+    pub(crate) plans: BTreeMap<LotId, Plan>,
+    events: Vec<Event>,
+}
+
+/// When the evening's lamps come on and the morning's go out, in minutes of the day.
+pub const DUSK: u64 = 19 * 60;
+pub const DAWN: u64 = 6 * 60 + 40;
+
+/// Tasks a person can have ahead of them.
+pub const QUEUE: usize = 8;
+
+impl World {
+    /// An empty neighbourhood on a Monday morning at seven.
+    #[must_use]
+    pub fn new(seed: u64, catalogue: Arc<Catalogue>) -> Self {
+        Self::of(
+            State {
+                tick: 0,
+                step: 7 * HOUR,
+                chance: Chance::new(seed),
+                lots: BTreeMap::new(),
+                households: BTreeMap::new(),
+                people: BTreeMap::new(),
+                players: BTreeMap::new(),
+                next: 1,
+            },
+            catalogue,
+        )
+    }
+
+    /// A world that goes on from a state.
+    #[must_use]
+    pub fn of(state: State, catalogue: Arc<Catalogue>) -> Self {
+        let mut world = Self {
+            state,
+            catalogue,
+            plans: BTreeMap::new(),
+            events: Vec::new(),
+        };
+        let lots: Vec<LotId> = world.state.lots.keys().copied().collect();
+        for lot in lots {
+            world.survey_again(lot);
+        }
+        world
+    }
+
+    #[must_use]
+    pub fn catalogue(&self) -> &Arc<Catalogue> {
+        &self.catalogue
+    }
+
+    /// The state's bytes, always in the same order.
+    ///
+    /// # Panics
+    ///
+    /// Never: the state has nothing that cannot be written.
+    #[must_use]
+    pub fn bytes(&self) -> Vec<u8> {
+        postcard::to_stdvec(&self.state).expect("the state can be written")
+    }
+
+    /// A number that differs when anything in the state does.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        hash(&self.bytes())
+    }
+
+    /// What happened since the last call.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub(crate) fn tell(&mut self, event: Event) {
+        self.events.push(event);
+    }
+
+    pub(crate) fn number(&mut self) -> u32 {
+        let number = self.state.next;
+        self.state.next += 1;
+        number
+    }
+
+    // ---- who and where ----
+
+    #[must_use]
+    pub fn person(&self, id: PersonId) -> Option<&Person> {
+        self.state.people.get(&id)
+    }
+
+    #[must_use]
+    pub fn lot(&self, id: LotId) -> Option<&Lot> {
+        self.state.lots.get(&id)
+    }
+
+    /// The rooms and ways of a lot.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such lot.
+    #[must_use]
+    pub fn plan(&self, lot: LotId) -> &Plan {
+        &self.plans[&lot]
+    }
+
+    /// Works out a lot's rooms and ways again after it was changed.
+    pub(crate) fn survey_again(&mut self, id: LotId) {
+        if let Some(lot) = self.state.lots.get(&id) {
+            self.plans.insert(id, Plan::new(lot, &self.catalogue));
+        }
+    }
+
+    pub fn members(&self, household: HouseholdId) -> impl Iterator<Item = (PersonId, &Person)> {
+        let all = self.state.people.iter();
+        all.filter(move |(_, p)| p.household == household)
+            .map(|(&id, p)| (id, p))
+    }
+
+    /// The lot a household lives on.
+    #[must_use]
+    pub fn home_of(&self, household: HouseholdId) -> Option<LotId> {
+        let mut lots = self.state.lots.iter();
+        lots.find(|(_, lot)| lot.owner == Some(household))
+            .map(|(&id, _)| id)
+    }
+
+    // ---- time ----
+
+    /// Days since the beginning; the first is 0, a Monday.
+    #[must_use]
+    pub fn day(&self) -> u64 {
+        self.state.step / DAY
+    }
+
+    /// Minutes since midnight.
+    #[must_use]
+    pub fn minute(&self) -> u64 {
+        self.state.step % DAY / MINUTE
+    }
+
+    /// Whether lamps are wanted.
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        !(DAWN..DUSK).contains(&self.minute())
+    }
+
+    /// How fast time passes: as slowly as any player here asks for. Whether that is right for
+    /// several players is an open question (Atlas); it is answered here and nowhere else.
+    #[must_use]
+    pub fn speed(&self) -> Speed {
+        let here = self.state.players.values().filter(|seat| seat.here);
+        here.map(|seat| seat.wish).min().unwrap_or_default()
+    }
+
+    // ---- players ----
+
+    /// A player takes a household, or comes back to it.
+    pub fn join(&mut self, player: PlayerId, household: HouseholdId) -> Result<(), Refusal> {
+        if !self.state.households.contains_key(&household) {
+            return Err(Refusal::Unknown);
+        }
+        let seat = self.state.players.entry(player).or_insert(Seat {
+            household,
+            wish: Speed::Normal,
+            here: true,
+        });
+        (seat.household, seat.here) = (household, true);
+        Ok(())
+    }
+
+    /// A player goes; their household lives on.
+    pub fn leave(&mut self, player: PlayerId) {
+        if let Some(seat) = self.state.players.get_mut(&player) {
+            seat.here = false;
+        }
+    }
+
+    fn seat(&self, player: PlayerId) -> Result<&Seat, Refusal> {
+        let seat = self.state.players.get(&player);
+        seat.filter(|seat| seat.here).ok_or(Refusal::Stranger)
+    }
+
+    /// Whether a player may tell somebody what to do.
+    pub fn may_direct(&self, player: PlayerId, person: PersonId) -> Result<(), Refusal> {
+        let household = self.seat(player)?.household;
+        let person = self.person(person).ok_or(Refusal::Unknown)?;
+        (person.household == household)
+            .then_some(())
+            .ok_or(Refusal::NotYours)
+    }
+
+    /// Whether a player may change a lot.
+    pub fn may_build(&self, player: PlayerId, lot: LotId) -> Result<HouseholdId, Refusal> {
+        let household = self.seat(player)?.household;
+        let lot = self.lot(lot).ok_or(Refusal::Unknown)?;
+        (lot.owner == Some(household))
+            .then_some(household)
+            .ok_or(Refusal::NotYours)
+    }
+
+    /// Carries out a player's command, or says why not and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// See [`Refusal`].
+    pub fn apply(&mut self, player: PlayerId, command: &Command) -> Result<(), Refusal> {
+        let household = self.seat(player)?.household;
+        match command {
+            Command::Order { person, what } => {
+                self.may_direct(player, *person)?;
+                self.order(player, *person, *what)
+            }
+            Command::Cancel { person, task } => {
+                self.may_direct(player, *person)?;
+                self.cancel(*person, *task)
+            }
+            Command::Shift { person, task, to } => {
+                self.may_direct(player, *person)?;
+                self.shift(*person, *task, usize::from(*to))
+            }
+            Command::Speed(speed) => {
+                let seat = self.state.players.get_mut(&player);
+                seat.ok_or(Refusal::Stranger)?.wish = *speed;
+                Ok(())
+            }
+            Command::Build { lot, what } => {
+                let household = self.may_build(player, *lot)?;
+                self.build(household, *lot, what)
+            }
+            Command::Lamp {
+                lot,
+                object,
+                switch,
+            } => {
+                self.may_build(player, *lot)?;
+                let home = self.state.lots.get_mut(lot).ok_or(Refusal::Unknown)?;
+                let object = home.objects.get_mut(object).ok_or(Refusal::Unknown)?;
+                let kind = self.catalogue.kind_of(&object.kind);
+                if kind.is_none_or(|kind| kind.shape.lamp.is_none()) {
+                    return Err(Refusal::NotPossible);
+                }
+                object.switch = *switch;
+                Ok(())
+            }
+            Command::Bring(picture) => {
+                picture.check().map_err(|_| Refusal::NotPossible)?;
+                let home = self.state.households.get_mut(&household);
+                let pictures = &mut home.ok_or(Refusal::Unknown)?.pictures;
+                if !pictures.contains_key(&picture.id) && pictures.len() >= crate::picture::MOST {
+                    return Err(Refusal::TooManyPictures);
+                }
+                pictures.insert(picture.id, picture.clone());
+                Ok(())
+            }
+        }
+    }
+
+    // ---- telling people what to do ----
+
+    fn order(&mut self, player: PlayerId, id: PersonId, what: Activity) -> Result<(), Refusal> {
+        self.can(id, &what)?;
+        let step = self.state.step;
+        let person = self.state.people.get_mut(&id).ok_or(Refusal::Unknown)?;
+        if person.queue.len() >= QUEUE {
+            return Err(Refusal::QueueFull);
+        }
+        let task = person.task(what, Why::Told, Some(player), step);
+        // Their own ideas give way, unless they are off to work.
+        let own = |task: &Task| task.by.is_none() && task.why != Why::Duty;
+        let before = person.queue.len();
+        let first = person.queue.first().is_some_and(own);
+        person.queue.retain(|task| !own(task));
+        person.queue.push(task);
+        if first && person.queue.len() <= before {
+            self.settle(id);
+        }
+        Ok(())
+    }
+
+    /// Whether somebody could be told to do something.
+    pub fn can(&self, id: PersonId, what: &Activity) -> Result<(), Refusal> {
+        let person = self.person(id).ok_or(Refusal::Unknown)?;
+        let home = person.lot().ok_or(Refusal::NotPossible)?;
+        let lot = self.lot(home).ok_or(Refusal::Unknown)?;
+        let has = |object: ObjectId| lot.object(&self.catalogue, object).ok_or(Refusal::Unknown);
+        match *what {
+            Activity::Use { object, offer } => {
+                let (_, kind) = has(object)?;
+                let offer = kind.offers.get(usize::from(offer));
+                let offer = offer.ok_or(Refusal::Unknown)?;
+                offer.verb.as_ref().ok_or(Refusal::NotPossible)?;
+            }
+            Activity::Cook { hob: object } | Activity::Snack { store: object } => {
+                object.map(has).transpose()?;
+            }
+            Activity::Eat { meal: thing } | Activity::Clear { thing } => {
+                lot.things.get(&thing).ok_or(Refusal::Unknown)?;
+            }
+            Activity::Talk { with, .. } => {
+                let other = self.person(with).ok_or(Refusal::Unknown)?;
+                if with == id || other.lot() != Some(home) {
+                    return Err(Refusal::NotPossible);
+                }
+            }
+            Activity::Go { to } => {
+                if !lot.has_cell(to.cell()) || !self.plan(home).is_free(to.cell()) {
+                    return Err(Refusal::InTheWay);
+                }
+            }
+            Activity::Work | Activity::Drop | Activity::Linger => {
+                return Err(Refusal::NotPossible);
+            }
+        }
+        Ok(())
+    }
+
+    fn cancel(&mut self, id: PersonId, task: u32) -> Result<(), Refusal> {
+        let person = self.state.people.get_mut(&id).ok_or(Refusal::Unknown)?;
+        let at = person.queue.iter().position(|t| t.id == task);
+        let at = at.ok_or(Refusal::Unknown)?;
+        let gone = person.queue.remove(at);
+        if gone.what == Activity::Work {
+            person.worked = Some(self.state.step / DAY);
+            person.feel(Moment::MissedWork, None, self.state.step);
+            self.tell(Event::MissedWork(id));
+        }
+        if at == 0 {
+            self.settle(id);
+        }
+        Ok(())
+    }
+
+    fn shift(&mut self, id: PersonId, task: u32, to: usize) -> Result<(), Refusal> {
+        let person = self.state.people.get_mut(&id).ok_or(Refusal::Unknown)?;
+        let at = person.queue.iter().position(|t| t.id == task);
+        let at = at.ok_or(Refusal::Unknown)?;
+        let to = to.min(person.queue.len() - 1);
+        let moved = person.queue.remove(at);
+        person.queue.insert(to, moved);
+        if (at == 0) != (to == 0) {
+            // Whatever was being done is taken up again later, from where it can be.
+            for task in &mut person.queue {
+                task.step = Step::Next;
+            }
+            self.settle(id);
+        }
+        Ok(())
+    }
+
+    /// Whether a lamp burns now.
+    #[must_use]
+    pub fn is_lit(&self, lot: LotId, object: ObjectId) -> bool {
+        let Some(it) = self.lot(lot).and_then(|home| home.objects.get(&object)) else {
+            return false;
+        };
+        match it.switch {
+            Switch::On => true,
+            Switch::Off => false,
+            Switch::ByItself => self.is_dark() && self.is_anybody_up(lot, it.cell.tile()),
+        }
+    }
+
+    /// Whether somebody awake is in the room of a tile.
+    fn is_anybody_up(&self, lot: LotId, tile: Tile) -> bool {
+        let plan = self.plan(lot);
+        let room = plan.room_at(tile);
+        let mut people = self.state.people.values();
+        people.any(|p| p.lot() == Some(lot) && plan.room(p.spot) == room && !self.is_asleep(p))
+    }
+
+    // ---- time passes ----
+
+    /// One tick of real time: as many steps of the game's time as the speed says, maybe none.
+    pub fn tick(&mut self) {
+        self.state.tick += 1;
+        for _ in 0..self.speed().steps() {
+            self.step();
+        }
+    }
+
+    /// One step of the game's time, whatever anybody asks for.
+    pub fn step(&mut self) {
+        self.state.step += 1;
+        if self.state.step % DAY == 8 * HOUR {
+            self.bills();
+        }
+        if self.state.step.is_multiple_of(30 * MINUTE) {
+            self.spoil();
+        }
+        let people: Vec<PersonId> = self.state.people.keys().copied().collect();
+        for id in people {
+            // Whoever acts is taken out meanwhile: all others are in the world.
+            if let Some(mut person) = self.state.people.remove(&id) {
+                self.live(id, &mut person);
+                self.state.people.insert(id, person);
+            }
+        }
+    }
+
+    fn bills(&mut self) {
+        let homes: Vec<(HouseholdId, i32)> = (self.state.lots.values())
+            .filter_map(|lot| Some((lot.owner?, 8 + lot.worth() / 400)))
+            .collect();
+        for (id, bill) in homes {
+            let Some(household) = self.state.households.get_mut(&id) else {
+                continue;
+            };
+            let due = bill + household.owed;
+            let paid = due.min(household.money.max(0));
+            household.money -= paid;
+            household.owed = due - paid;
+            let owed = household.owed;
+            self.tell(Event::Bills {
+                household: id,
+                amount: paid,
+                owed,
+            });
+        }
+    }
+}
+
+impl Person {
+    pub(crate) fn task(
+        &mut self,
+        what: Activity,
+        why: Why,
+        by: Option<PlayerId>,
+        since: u64,
+    ) -> Task {
+        let id = self.next_task;
+        self.next_task += 1;
+        Task {
+            id,
+            what,
+            by,
+            why,
+            stage: 0,
+            step: Step::Next,
+            since,
+            held: 0,
+            thing: None,
+            tally: (0, 0),
+        }
+    }
+}

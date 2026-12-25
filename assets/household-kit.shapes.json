@@ -1,0 +1,33 @@
+{
+  "schema": "household-shapes-v1",
+  "objects": {
+    "fridge": {"footprint": [1, 1], "height": 1.72, "stands": "floor", "places": [{"id": "front", "at": [0, 0.55], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0, 0.5]]}]},
+    "stove": {"footprint": [1, 1], "height": 0.92, "stands": "floor", "places": [{"id": "front", "at": [0, 0.52], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0, 0.5]]}]},
+    "counter": {"footprint": [2, 1], "height": 0.92, "stands": "floor", "places": [{"id": "left", "at": [-0.25, 0.52], "looks": 2, "posture": "stand", "height": 0.0, "from": [[-0.25, 0.5]]}, {"id": "right", "at": [0.25, 0.52], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0.25, 0.5]]}], "slots": [[-0.25, 0.92, -0.02], [0.25, 0.92, -0.02]]},
+    "sink": {"footprint": [2, 1], "height": 0.92, "stands": "floor", "places": [{"id": "front", "at": [-0.2, 0.52], "looks": 2, "posture": "stand", "height": 0.0, "from": [[-0.25, 0.5]]}], "slots": [[0.28, 0.92, -0.02]]},
+    "table": {"footprint": [3, 2], "height": 0.75, "stands": "floor", "slots": [[-0.5, 0.75, 0.27], [0.5, 0.75, 0.27], [-0.5, 0.75, -0.27], [0.5, 0.75, -0.27], [0.0, 0.75, 0.0]]},
+    "table.small": {"footprint": [2, 2], "height": 0.75, "stands": "floor", "slots": [[-0.24, 0.75, 0.24], [0.24, 0.75, 0.24], [-0.24, 0.75, -0.24], [0.24, 0.75, -0.24]]},
+    "chair": {"footprint": [1, 1], "height": 0.88, "stands": "floor", "places": [{"id": "seat", "at": [0, 0.02], "looks": 0, "posture": "sit", "height": 0.46, "from": [[0.5, 0], [-0.5, 0], [0, -0.5], [0, 0.5]]}]},
+    "sofa": {"footprint": [4, 2], "height": 0.8, "stands": "floor", "places": [{"id": "left", "at": [-0.42, 0.06], "looks": 0, "posture": "sit", "height": 0.43, "from": [[-0.25, 0.75], [-0.75, 0.75]]}, {"id": "right", "at": [0.42, 0.06], "looks": 0, "posture": "sit", "height": 0.43, "from": [[0.25, 0.75], [0.75, 0.75]]}, {"id": "along", "at": [0.0, 0.08], "looks": 1, "posture": "lie", "height": 0.45, "from": [[0.25, 0.75], [-0.25, 0.75]]}]},
+    "armchair": {"footprint": [2, 2], "height": 0.86, "stands": "floor", "places": [{"id": "seat", "at": [0, 0.04], "looks": 0, "posture": "sit", "height": 0.42, "from": [[0.25, 0.75], [-0.25, 0.75]]}]},
+    "coffee-table": {"footprint": [2, 1], "height": 0.42, "stands": "floor", "slots": [[-0.25, 0.42, 0.0], [0.25, 0.42, 0.0]]},
+    "bed.single": {"footprint": [2, 4], "height": 0.95, "stands": "floor", "places": [{"id": "middle", "at": [0.0, 0.0], "looks": 0, "posture": "lie", "height": 0.54, "from": [[0.75, 0.25], [0.75, -0.25], [0.75, 0.75], [-0.75, 0.25], [-0.75, -0.25], [-0.75, 0.75], [0.0, 1.25]]}]},
+    "bed.double": {"footprint": [3, 4], "height": 1.05, "stands": "floor", "places": [{"id": "left", "at": [-0.36, 0.0], "looks": 0, "posture": "lie", "height": 0.54, "from": [[-1.0, 0.25], [-1.0, -0.25], [-1.0, 0.75], [-0.36, 1.25]]}, {"id": "right", "at": [0.36, 0.0], "looks": 0, "posture": "lie", "height": 0.54, "from": [[1.0, 0.25], [1.0, -0.25], [1.0, 0.75], [0.36, 1.25]]}]},
+    "shower": {"footprint": [2, 2], "height": 2.1, "stands": "floor", "places": [{"id": "under", "at": [0.0, -0.05], "looks": 0, "posture": "stand", "height": 0.08, "from": [[0.25, 0.75], [-0.25, 0.75]]}]},
+    "toilet": {"footprint": [1, 2], "height": 0.8, "stands": "floor", "places": [{"id": "seat", "at": [0, 0.03], "looks": 0, "posture": "sit", "height": 0.42, "from": [[0, 0.75]]}]},
+    "basin": {"footprint": [1, 1], "height": 0.86, "stands": "floor", "places": [{"id": "front", "at": [0, 0.5], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0, 0.5]]}]},
+    "bookshelf": {"footprint": [2, 1], "height": 1.9, "stands": "floor", "places": [{"id": "front", "at": [0, 0.5], "looks": 2, "posture": "stand", "height": 0.0, "from": [[-0.25, 0.5], [0.25, 0.5]]}]},
+    "television": {"footprint": [3, 1], "height": 1.2, "stands": "floor", "places": [{"id": "before", "at": [0, 1.0], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0, 1.0]]}]},
+    "easel": {"footprint": [2, 1], "height": 1.65, "stands": "floor", "places": [{"id": "before", "at": [0.06, 0.6], "looks": 2, "posture": "stand", "height": 0.0, "from": [[-0.25, 0.5], [0.25, 0.5]]}]},
+    "lamp.floor": {"footprint": [1, 1], "height": 1.62, "stands": "floor", "lamp": {"at": [0, 1.42, 0], "lumens": 900, "tint": [1.0, 0.78, 0.5]}},
+    "lamp.wall": {"footprint": [1, 1], "height": 2.1, "stands": "wall", "lamp": {"at": [0, 1.86, -0.07], "lumens": 620, "tint": [1.0, 0.78, 0.5]}},
+    "plant": {"footprint": [1, 1], "height": 1.3, "stands": "floor", "places": [{"id": "side", "at": [0, 0.5], "looks": 2, "posture": "stand", "height": 0.0, "from": [[0, 0.5], [0.5, 0], [-0.5, 0]]}]},
+    "rug": {"footprint": [4, 3], "height": 0.012, "stands": "rug"},
+    "rug.picture": {"footprint": [4, 3], "height": 0.012, "stands": "rug"},
+    "picture": {"footprint": [2, 1], "height": 2.0, "stands": "wall"},
+    "door": {"footprint": [2, 1], "height": 2.1, "stands": "door"},
+    "door.front": {"footprint": [2, 1], "height": 2.1, "stands": "door"},
+    "window": {"footprint": [2, 1], "height": 2.1, "stands": "window"},
+    "window.tall": {"footprint": [2, 1], "height": 2.2, "stands": "window"}
+  }
+}

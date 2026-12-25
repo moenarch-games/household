@@ -1,0 +1,1257 @@
+//! The interface: slips of paper round the picture of the house. It is laid out anew every frame
+//! and remembers nothing; what a press means is a [`Press`].
+
+use crate::controls;
+use crate::settings::{Setting, Settings};
+use crate::stage::{Walls, linear};
+use crate::ui::{self, CAP_HEIGHT, Item};
+use crate::words;
+use household_sim::catalogue::{Key, Need};
+use household_sim::home::{HouseholdId, LotId};
+use household_sim::person::{LOW, Person, PersonId};
+use household_sim::picture::PictureId;
+use household_sim::world::{Speed, World};
+use render_engine::glam::{Vec2, Vec4};
+
+/// What a player means by pressing somewhere.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Press {
+    Person(PersonId),
+    Cancel(PersonId, u32),
+    /// To another place in the queue.
+    Shift(PersonId, u32, u8),
+    Speed(Speed),
+    Build,
+    Walls,
+    Choose(usize),
+    CloseMenu,
+    Tool(Tool),
+    Shelf(Shelf),
+    Page(i32),
+    WholeRoom,
+    Turn,
+    Sell,
+    BringPicture,
+    Picture(PictureId),
+    Files,
+    KeepHome,
+    OpenHome,
+    StartAnew,
+    /// To another household's home.
+    Visit(HouseholdId),
+    Help,
+    Step(Setting, i64),
+}
+
+/// What is in the player's hand while they build.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Tool {
+    /// Takes furniture up to put it elsewhere.
+    #[default]
+    Hand,
+    Wall,
+    /// Takes walls away.
+    Breach,
+    Opening(Key),
+    /// Closes a door or window again.
+    Brick,
+    Paint(Key),
+    Floor(Key),
+    /// Takes a floor up.
+    Bare,
+    Piece(Key),
+}
+
+/// What of the catalogue is laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shelf {
+    #[default]
+    Walls,
+    Paint,
+    Floors,
+    /// A group of furniture, by its number in [`groups`].
+    Group(usize),
+}
+
+/// A choice at the pointer.
+#[derive(Clone, Debug)]
+pub struct Choice {
+    pub words: String,
+    pub note: String,
+}
+
+/// A slip with choices.
+pub struct Menu {
+    pub at: Vec2,
+    pub title: String,
+    pub choices: Vec<Choice>,
+}
+
+/// What a player is told for a moment.
+pub struct Note {
+    pub words: String,
+    pub bad: bool,
+    /// Seconds it stays.
+    pub left: f32,
+}
+
+/// Everything the interface shows.
+pub struct Shown<'a> {
+    pub sim: &'a World,
+    pub lot: LotId,
+    pub people: Vec<PersonId>,
+    pub selected: Option<PersonId>,
+    pub menu: Option<&'a Menu>,
+    pub notes: &'a [Note],
+    pub build: Option<Building<'a>>,
+    pub walls: Walls,
+    pub settings: &'a Settings,
+    pub files: bool,
+    /// The other homes there are to go to.
+    pub others: Vec<(HouseholdId, String)>,
+    pub help: bool,
+    pub pointer: Option<Vec2>,
+    pub troubles: Vec<String>,
+    /// What stands under the pointer.
+    pub hover: Option<String>,
+}
+
+pub struct Building<'a> {
+    pub tool: &'a Tool,
+    pub shelf: Shelf,
+    pub page: usize,
+    pub whole_room: bool,
+    /// What the change under the pointer costs, or why it cannot be.
+    pub says: Option<(String, bool)>,
+    pub holds: bool,
+    pub pictures: Vec<(PictureId, String)>,
+    pub picture: Option<PictureId>,
+}
+
+/// Somewhere to press.
+#[derive(Clone, Debug)]
+pub struct Zone {
+    pub at: Vec2,
+    pub size: Vec2,
+    pub press: Press,
+}
+
+impl Zone {
+    pub fn holds(&self, point: Vec2) -> bool {
+        let by = point - self.at;
+        by.cmpge(Vec2::ZERO).all() && by.cmplt(self.size).all()
+    }
+}
+
+/// The interface of a frame.
+#[derive(Default)]
+pub struct Hud {
+    pub items: Vec<Item>,
+    pub zones: Vec<Zone>,
+    /// What lies over the house without being a button.
+    pub sheets: Vec<(Vec2, Vec2)>,
+    unit: f32,
+    pointer: Option<Vec2>,
+}
+
+fn ink(alpha: f32) -> Vec4 {
+    linear([58, 42, 36]).extend(alpha)
+}
+fn paper(alpha: f32) -> Vec4 {
+    linear([250, 243, 230]).extend(alpha)
+}
+fn clay() -> Vec4 {
+    linear([190, 88, 56]).extend(1.0)
+}
+fn moss() -> Vec4 {
+    linear([92, 128, 84]).extend(1.0)
+}
+fn straw() -> Vec4 {
+    linear([216, 162, 74]).extend(1.0)
+}
+
+/// The colour of how well something stands (percent).
+fn standing(percent: i32) -> Vec4 {
+    let share = (percent as f32 / 100.0).clamp(0.0, 1.0);
+    if share < 0.5 {
+        clay().lerp(straw(), share * 2.0)
+    } else {
+        straw().lerp(moss(), share * 2.0 - 1.0)
+    }
+}
+
+/// The groups of furniture, in the catalogue's order.
+pub fn groups(sim: &World) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for name in [
+        "Kitchen",
+        "Living",
+        "Bedroom",
+        "Bathroom",
+        "Lamps",
+        "Decoration",
+        "Your own",
+    ] {
+        let known = sim
+            .catalogue()
+            .kinds
+            .values()
+            .any(|kind| kind.group == name);
+        if known {
+            all.push(name.into());
+        }
+    }
+    let others = sim.catalogue().kinds.values().map(|kind| &kind.group);
+    for group in others {
+        if group != "Openings" && !all.contains(group) {
+            all.push(group.clone());
+        }
+    }
+    all
+}
+
+/// Pieces on a page of the catalogue.
+const PAGE: usize = 8;
+
+impl Hud {
+    /// Lays everything out for a frame of `frame` pixels; `unit` is the size of a layout pixel.
+    pub fn lay(shown: &Shown, frame: Vec2, unit: f32) -> Self {
+        let mut hud = Self {
+            unit,
+            pointer: shown.pointer,
+            ..Self::default()
+        };
+        let size = frame / unit;
+        hud.day(shown, size);
+        if let Some(build) = &shown.build {
+            hud.build(shown, build, size);
+        } else {
+            hud.people(shown, size);
+        }
+        hud.corner(shown, size);
+        hud.troubles(shown, size);
+        hud.notes(shown, size);
+        if let (Some(words), Some(at), None) = (&shown.hover, shown.pointer, shown.menu) {
+            let at = at / unit + Vec2::new(16.0, 18.0);
+            let wide = ui::advance(words, 14.0) + 16.0;
+            hud.slip(
+                Vec2::new(at.x.min(size.x - wide - 6.0), at.y),
+                Vec2::new(wide, 24.0),
+                0.92,
+                6.0,
+            );
+            hud.text(
+                words,
+                Vec2::new(at.x.min(size.x - wide - 6.0) + 8.0, at.y + 17.0),
+                14.0,
+                ink(1.0),
+            );
+        }
+        if let Some(menu) = shown.menu {
+            hud.menu(menu, size);
+        }
+        if shown.files {
+            hud.files(shown, size);
+        }
+        if shown.help {
+            hud.help(size);
+        }
+        hud
+    }
+
+    pub fn press_at(&self, at: Vec2) -> Option<Press> {
+        let zone = self.zones.iter().rev().find(|zone| zone.holds(at));
+        zone.map(|zone| zone.press.clone())
+    }
+
+    /// Whether the pointer is over the interface and not over the house.
+    pub fn covers(&self, at: Vec2) -> bool {
+        let over = |&(from, size): &(Vec2, Vec2)| {
+            let by = at - from;
+            by.cmpge(Vec2::ZERO).all() && by.cmplt(size).all()
+        };
+        self.sheets.iter().any(over) || self.zones.iter().any(|zone| zone.holds(at))
+    }
+
+    // ---- parts ----
+
+    fn rect(&mut self, at: Vec2, size: Vec2, radius: f32, color: Vec4) {
+        let u = self.unit;
+        self.items.push(Item::Rect {
+            position: (at * u).round(),
+            size: (size * u).round().max(Vec2::ONE),
+            radius: radius * u,
+            color,
+        });
+    }
+
+    fn slip(&mut self, at: Vec2, size: Vec2, alpha: f32, radius: f32) {
+        self.rect(at + Vec2::new(0.0, 2.0), size, radius, ink(0.16));
+        self.rect(at, size, radius, paper(alpha));
+        self.sheets.push((at * self.unit, size * self.unit));
+    }
+
+    fn text(&mut self, words: &str, pen: Vec2, size: f32, color: Vec4) {
+        let u = self.unit;
+        self.items
+            .extend(ui::glyphs(words, pen * u, (size * u).round(), color));
+    }
+
+    /// Words cut to a width, with dots for what is left out.
+    fn fitted(&mut self, words: &str, pen: Vec2, size: f32, wide: f32, color: Vec4) {
+        if ui::advance(words, size) <= wide {
+            self.text(words, pen, size, color);
+            return;
+        }
+        let mut short = words.to_owned();
+        while !short.is_empty() && ui::advance(&short, size) + ui::advance("…", size) > wide {
+            short.pop();
+        }
+        self.text(&format!("{}…", short.trim_end()), pen, size, color);
+    }
+
+    fn centred(&mut self, words: &str, at: Vec2, size: Vec2, height: f32, color: Vec4) {
+        let wide = ui::advance(words, height);
+        let pen = at + Vec2::new((size.x - wide) / 2.0, (size.y + height * CAP_HEIGHT) / 2.0);
+        self.text(words, pen, height, color);
+    }
+
+    fn zone(&mut self, at: Vec2, size: Vec2, press: Press) -> bool {
+        let zone = Zone {
+            at: at * self.unit,
+            size: size * self.unit,
+            press,
+        };
+        let over = self.pointer.is_some_and(|point| zone.holds(point));
+        self.zones.push(zone);
+        over
+    }
+
+    fn button(&mut self, words: &str, at: Vec2, size: Vec2, on: bool, press: Press) {
+        let over = self.zone(at, size, press);
+        let (ground, colour) = match (on, over) {
+            (true, _) => (clay(), paper(1.0)),
+            (false, true) => (ink(0.16), ink(1.0)),
+            (false, false) => (ink(0.07), ink(1.0)),
+        };
+        self.rect(at, size, 6.0, ground);
+        self.centred(words, at, size, 14.0, colour);
+    }
+
+    fn bar(&mut self, at: Vec2, size: Vec2, percent: i32) {
+        self.rect(at, size, size.y / 2.0, ink(0.13));
+        let wide = (size.x * percent as f32 / 100.0).max(size.y);
+        self.rect(at, Vec2::new(wide, size.y), size.y / 2.0, standing(percent));
+    }
+
+    // ---- the day ----
+
+    /// The day as a ribbon with the sun on it, the money and how fast time passes.
+    fn day(&mut self, shown: &Shown, size: Vec2) {
+        let sim = shown.sim;
+        let wide = 520.0_f32.min(size.x - 20.0);
+        let at = Vec2::new((size.x - wide) / 2.0, 10.0);
+        self.slip(at, Vec2::new(wide, 56.0), 0.94, 10.0);
+        let minute = sim.minute();
+        let day = words::DAYS[(sim.day() % 7) as usize];
+        self.text(
+            &words::clock(minute),
+            at + Vec2::new(14.0, 24.0),
+            20.0,
+            ink(1.0),
+        );
+        self.text(day, at + Vec2::new(72.0, 24.0), 15.0, ink(0.75));
+        let home = sim
+            .lot(shown.lot)
+            .and_then(|lot| sim.state.households.get(&lot.owner?));
+        if let Some(home) = home {
+            let words = if home.owed > 0 {
+                format!("${}  owes ${}", home.money, home.owed)
+            } else {
+                format!("${}", home.money)
+            };
+            let colour = if home.owed > 0 { clay() } else { moss() };
+            self.text(&words, at + Vec2::new(168.0, 24.0), 17.0, colour);
+        }
+        let asked = sim.speed();
+        let names = [
+            (Speed::Paused, "Pause"),
+            (Speed::Normal, "x1"),
+            (Speed::Fast, "x3"),
+            (Speed::Faster, "x10"),
+        ];
+        let mut x = at.x + wide - 10.0 - 58.0 - 3.0 * 40.0;
+        for (speed, name) in names {
+            let size = Vec2::new(if speed == Speed::Paused { 54.0 } else { 36.0 }, 24.0);
+            self.button(
+                name,
+                Vec2::new(x, at.y + 8.0),
+                size,
+                asked == speed,
+                Press::Speed(speed),
+            );
+            x += size.x + 4.0;
+        }
+        // Night, day, night.
+        let (from, long) = (at + Vec2::new(14.0, 40.0), wide - 28.0);
+        self.rect(
+            from,
+            Vec2::new(long, 6.0),
+            3.0,
+            linear([70, 78, 122]).extend(1.0),
+        );
+        let (rise, set) = (6.0 / 24.0 * long, 19.5 / 24.0 * long);
+        self.rect(
+            from + Vec2::new(rise, 0.0),
+            Vec2::new(set - rise, 6.0),
+            3.0,
+            straw(),
+        );
+        if let Some(job) = shown.selected.and_then(|id| sim.person(id)?.job.clone())
+            && job.days[(sim.day() % 7) as usize]
+        {
+            let share = |minute: u16| f32::from(minute) / 1440.0 * long;
+            let wide = share(job.to) - share(job.from);
+            self.rect(
+                from + Vec2::new(share(job.from), 8.0),
+                Vec2::new(wide, 3.0),
+                1.5,
+                clay(),
+            );
+        }
+        let now = minute as f32 / 1440.0 * long;
+        self.rect(
+            from + Vec2::new(now - 6.0, -3.0),
+            Vec2::splat(12.0),
+            6.0,
+            paper(1.0),
+        );
+        self.rect(
+            from + Vec2::new(now - 4.0, -1.0),
+            Vec2::splat(8.0),
+            4.0,
+            clay(),
+        );
+    }
+
+    // ---- people ----
+
+    /// A slip for everybody, down the left side: always what they do, why, what next and what
+    /// troubles them. The selected one's is unfolded.
+    fn people(&mut self, shown: &Shown, size: Vec2) {
+        let mut y = 10.0;
+        for &id in &shown.people {
+            let Some(person) = shown.sim.person(id) else {
+                continue;
+            };
+            let open = shown.selected == Some(id);
+            y += self.card(shown, id, person, Vec2::new(10.0, y), open, size) + 8.0;
+        }
+    }
+
+    fn card(
+        &mut self,
+        shown: &Shown,
+        id: PersonId,
+        person: &Person,
+        at: Vec2,
+        open: bool,
+        size: Vec2,
+    ) -> f32 {
+        let sim = shown.sim;
+        let wide = 286.0_f32.min(size.x * 0.46);
+        let trouble = words::trouble(sim, person);
+        let base = if trouble.is_some() { 84.0 } else { 66.0 };
+        let rest = if open {
+            self.unfolded(shown, person)
+        } else {
+            0.0
+        };
+        let tall = base + rest;
+        self.slip(at, Vec2::new(wide, tall), 0.94, 10.0);
+        let mood = person.mood();
+        // The mood is the slip's edge.
+        self.rect(
+            at + Vec2::new(5.0, 8.0),
+            Vec2::new(4.0, tall - 16.0),
+            2.0,
+            standing(mood),
+        );
+        self.zone(at, Vec2::new(wide, base), Press::Person(id));
+        let pen = at + Vec2::new(18.0, 0.0);
+        let room = wide - 30.0;
+        self.text(
+            &person.name,
+            pen + Vec2::new(0.0, 22.0),
+            18.0,
+            if open { clay() } else { ink(1.0) },
+        );
+        let feels = words::mood(mood);
+        let long = ui::advance(feels, 13.0);
+        self.text(feels, pen + Vec2::new(room - long, 21.0), 13.0, ink(0.6));
+        let doing = words::doing(sim, person);
+        self.fitted(&doing, pen + Vec2::new(0.0, 40.0), 15.0, room, ink(1.0));
+        let reason = person.queue.first().map_or("", words::why);
+        let next = person.queue.get(1).zip(person.lot());
+        let next = next.map(|(task, lot)| format!("then {}", words::plan(sim, lot, &task.what)));
+        let line = match (reason, next) {
+            ("", None) => String::new(),
+            (why, None) => format!("{why}; then whatever comes"),
+            (why, Some(next)) => format!("{why}; {next}"),
+        };
+        self.fitted(&line, pen + Vec2::new(0.0, 57.0), 13.0, room, ink(0.66));
+        if let Some(trouble) = trouble {
+            self.rect(at + Vec2::new(16.0, 65.0), Vec2::new(6.0, 6.0), 3.0, clay());
+            self.fitted(
+                &trouble,
+                pen + Vec2::new(10.0, 75.0),
+                13.0,
+                room - 10.0,
+                clay(),
+            );
+        }
+        if open {
+            self.unfold(shown, id, person, at + Vec2::new(18.0, base), room);
+        }
+        tall
+    }
+
+    /// How much more an unfolded slip takes.
+    fn unfolded(&self, shown: &Shown, person: &Person) -> f32 {
+        let others = shown.people.len().saturating_sub(1) as f32;
+        let feels = f32::from(u8::from(!person.felt.is_empty()));
+        12.0 + 7.0 * 17.0
+            + 26.0
+            + others * 17.0
+            + feels * 17.0
+            + 22.0
+            + person.queue.len() as f32 * 24.0
+            + 10.0
+    }
+
+    fn unfold(&mut self, shown: &Shown, id: PersonId, person: &Person, at: Vec2, room: f32) {
+        let sim = shown.sim;
+        let mut y = at.y + 4.0;
+        self.rect(Vec2::new(at.x, y), Vec2::new(room, 1.0), 0.0, ink(0.15));
+        y += 8.0;
+        for need in Need::ALL {
+            let has = person.needs.of(need);
+            let colour = if has < LOW { clay() } else { ink(0.8) };
+            self.text(words::need(need), Vec2::new(at.x, y + 10.0), 13.0, colour);
+            self.bar(
+                Vec2::new(at.x + 72.0, y + 2.0),
+                Vec2::new(room - 72.0, 8.0),
+                has,
+            );
+            y += 17.0;
+        }
+        let traits: Vec<&str> = person
+            .traits
+            .iter()
+            .map(|one| words::trait_name(*one))
+            .collect();
+        let mut line = words::upper(&traits.join(", "));
+        if let Some(job) = &person.job {
+            let hours = format!("{}–{}", job.from / 60, job.to / 60);
+            line = format!("{line}. {}, {hours}", job.title);
+        }
+        self.fitted(&line, Vec2::new(at.x, y + 14.0), 13.0, room, ink(0.8));
+        y += 24.0;
+        let feels = words::feels(person);
+        if !feels.is_empty() {
+            let line: Vec<&str> = feels.iter().take(3).map(|(words, _)| *words).collect();
+            let colour = if feels[0].1 { moss() } else { clay() };
+            self.fitted(
+                &words::upper(&line.join(", ")),
+                Vec2::new(at.x, y + 8.0),
+                13.0,
+                room,
+                colour,
+            );
+            y += 17.0;
+        }
+        for &other in shown.people.iter().filter(|other| **other != id) {
+            let name = sim.person(other).map_or("", |p| &p.name);
+            let line = format!(
+                "{} {name}",
+                words::upper(words::relation(sim, person, other))
+            );
+            self.fitted(&line, Vec2::new(at.x, y + 8.0), 13.0, room - 74.0, ink(0.8));
+            // From cross on the left to close on the right.
+            let from = Vec2::new(at.x + room - 66.0, y + 2.0);
+            self.rect(from, Vec2::new(66.0, 5.0), 2.5, ink(0.13));
+            let share = (person.liking(other) + 100) as f32 / 200.0;
+            self.rect(
+                from + Vec2::new(share * 58.0, -1.5),
+                Vec2::splat(8.0),
+                4.0,
+                standing((share * 100.0) as i32),
+            );
+            y += 17.0;
+        }
+        self.text("What comes", Vec2::new(at.x, y + 14.0), 13.0, ink(0.55));
+        y += 22.0;
+        let last = person.queue.len().saturating_sub(1);
+        for (i, task) in person.queue.iter().enumerate() {
+            let line = Vec2::new(at.x, y);
+            self.rect(
+                line,
+                Vec2::new(room, 21.0),
+                5.0,
+                if i == 0 {
+                    straw().with_w(0.35)
+                } else {
+                    ink(0.06)
+                },
+            );
+            let words = person
+                .lot()
+                .map_or("work".into(), |lot| words::plan(sim, lot, &task.what));
+            let colour = if task.by.is_some() {
+                ink(1.0)
+            } else {
+                ink(0.62)
+            };
+            self.fitted(
+                &words::upper(&words),
+                line + Vec2::new(7.0, 15.0),
+                13.0,
+                room - 84.0,
+                colour,
+            );
+            let button = Vec2::new(22.0, 17.0);
+            let mut x = at.x + room - 24.0;
+            self.button(
+                "×",
+                Vec2::new(x, y + 2.0),
+                button,
+                false,
+                Press::Cancel(id, task.id),
+            );
+            if i < last {
+                x -= 25.0;
+                let later = Press::Shift(id, task.id, i as u8 + 1);
+                self.button("v", Vec2::new(x, y + 2.0), button, false, later);
+            }
+            if i > 0 {
+                let x = at.x + room - 74.0;
+                let sooner = Press::Shift(id, task.id, i as u8 - 1);
+                self.button("^", Vec2::new(x, y + 2.0), button, false, sooner);
+            }
+            y += 24.0;
+        }
+    }
+
+    // ---- building ----
+
+    fn build(&mut self, shown: &Shown, build: &Building, size: Vec2) {
+        let sim = shown.sim;
+        let groups = groups(sim);
+        let wide = 250.0_f32.min(size.x * 0.46);
+        let at = Vec2::new(10.0, 10.0);
+        let mut tabs: Vec<(String, Shelf)> = vec![
+            ("Walls".into(), Shelf::Walls),
+            ("Paint".into(), Shelf::Paint),
+            ("Floors".into(), Shelf::Floors),
+        ];
+        tabs.extend(
+            groups
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, name)| (name, Shelf::Group(i))),
+        );
+        let rows = tabs.len().div_ceil(3) as f32;
+        let top = 34.0 + rows * 28.0;
+        let entries = self.shelf(sim, build, &groups);
+        let pages = entries.len().div_ceil(PAGE).max(1);
+        let page = build.page.min(pages - 1);
+        let here: Vec<_> = entries.into_iter().skip(page * PAGE).take(PAGE).collect();
+        let is_own = here.iter().any(|(_, _, tool, _)| match tool {
+            Tool::Piece(key) => sim
+                .catalogue()
+                .kind_of(key)
+                .is_some_and(|kind| kind.picture),
+            _ => false,
+        });
+        let own = if is_own {
+            32.0 + build.pictures.len() as f32 * 24.0
+        } else {
+            0.0
+        };
+        let more = if pages > 1 { 30.0 } else { 0.0 };
+        let tall = top + here.len() as f32 * 38.0 + own + more + 40.0;
+        self.slip(at, Vec2::new(wide, tall), 0.95, 10.0);
+        self.text(
+            "Build and furnish",
+            at + Vec2::new(12.0, 23.0),
+            17.0,
+            clay(),
+        );
+        for (i, (name, shelf)) in tabs.into_iter().enumerate() {
+            let cell = Vec2::new((wide - 20.0) / 3.0, 28.0);
+            let place =
+                at + Vec2::new(10.0, 34.0) + cell * Vec2::new((i % 3) as f32, (i / 3) as f32);
+            self.button(
+                &name,
+                place,
+                cell - Vec2::splat(4.0),
+                build.shelf == shelf,
+                Press::Shelf(shelf),
+            );
+        }
+        let mut y = at.y + top + 2.0;
+        for (name, note, tool, colour) in here {
+            let place = Vec2::new(at.x + 10.0, y);
+            let on = *build.tool == tool;
+            let over = self.zone(place, Vec2::new(wide - 20.0, 35.0), Press::Tool(tool));
+            let ground = if on {
+                straw().with_w(0.5)
+            } else {
+                ink(if over { 0.13 } else { 0.05 })
+            };
+            self.rect(place, Vec2::new(wide - 20.0, 35.0), 6.0, ground);
+            let mut x = place.x + 9.0;
+            if let Some(colour) = colour {
+                self.rect(
+                    Vec2::new(x, y + 7.0),
+                    Vec2::splat(21.0),
+                    5.0,
+                    linear(colour).extend(1.0),
+                );
+                x += 30.0;
+            }
+            let (name, price) = name;
+            let long = ui::advance(&price, 14.0);
+            self.text(
+                &price,
+                Vec2::new(at.x + wide - 19.0 - long, y + 15.0),
+                14.0,
+                moss(),
+            );
+            let room = at.x + wide - 24.0 - x;
+            self.fitted(
+                &name,
+                Vec2::new(x, y + 15.0),
+                15.0,
+                room - long - 4.0,
+                ink(1.0),
+            );
+            self.fitted(&note, Vec2::new(x, y + 29.0), 11.5, room, ink(0.62));
+            y += 38.0;
+        }
+        if is_own {
+            let size = Vec2::new(wide - 20.0, 26.0);
+            self.button(
+                "Bring a picture of your own",
+                Vec2::new(at.x + 10.0, y),
+                size,
+                false,
+                Press::BringPicture,
+            );
+            y += 32.0;
+            for (id, name) in &build.pictures {
+                let size = Vec2::new(wide - 20.0, 21.0);
+                let on = build.picture == Some(*id);
+                self.button(
+                    name,
+                    Vec2::new(at.x + 10.0, y),
+                    size,
+                    on,
+                    Press::Picture(*id),
+                );
+                y += 24.0;
+            }
+        }
+        if pages > 1 {
+            self.button(
+                "<",
+                Vec2::new(at.x + 10.0, y),
+                Vec2::new(40.0, 24.0),
+                false,
+                Press::Page(-1),
+            );
+            let words = format!("{} of {pages}", page + 1);
+            self.centred(
+                &words,
+                Vec2::new(at.x, y),
+                Vec2::new(wide, 24.0),
+                13.0,
+                ink(0.7),
+            );
+            self.button(
+                ">",
+                Vec2::new(at.x + wide - 50.0, y),
+                Vec2::new(40.0, 24.0),
+                false,
+                Press::Page(1),
+            );
+            y += 30.0;
+        }
+        let half = Vec2::new((wide - 26.0) / 2.0, 26.0);
+        let second = Vec2::new(at.x + 16.0 + half.x, y + 4.0);
+        match build.tool {
+            Tool::Paint(_) => {
+                let words = if build.whole_room {
+                    "The whole room"
+                } else {
+                    "One metre"
+                };
+                self.button(
+                    words,
+                    Vec2::new(at.x + 10.0, y + 4.0),
+                    half,
+                    false,
+                    Press::WholeRoom,
+                );
+            }
+            Tool::Piece(_) => {
+                self.button(
+                    "Turn (R)",
+                    Vec2::new(at.x + 10.0, y + 4.0),
+                    half,
+                    false,
+                    Press::Turn,
+                );
+                self.button("Put away", second, half, false, Press::Tool(Tool::Hand));
+            }
+            Tool::Hand if build.holds => {
+                self.button(
+                    "Turn (R)",
+                    Vec2::new(at.x + 10.0, y + 4.0),
+                    half,
+                    false,
+                    Press::Turn,
+                );
+                self.button("Sell (X)", second, half, false, Press::Sell);
+            }
+            Tool::Hand => {
+                let words = "Click a piece in the house to move it";
+                self.fitted(
+                    words,
+                    Vec2::new(at.x + 12.0, y + 22.0),
+                    13.0,
+                    wide - 24.0,
+                    ink(0.7),
+                );
+            }
+            _ => self.button(
+                "Put away",
+                Vec2::new(at.x + 10.0, y + 4.0),
+                half,
+                false,
+                Press::Tool(Tool::Hand),
+            ),
+        }
+        if let (Some((words, good)), Some(at)) = (&build.says, shown.pointer) {
+            let at = at / self.unit + Vec2::new(18.0, -30.0);
+            let wide = ui::advance(words, 15.0) + 18.0;
+            let x = at.x.min(size.x - wide - 8.0);
+            self.slip(Vec2::new(x, at.y), Vec2::new(wide, 26.0), 0.95, 6.0);
+            self.text(
+                words,
+                Vec2::new(x + 9.0, at.y + 18.0),
+                15.0,
+                if *good { moss() } else { clay() },
+            );
+        }
+    }
+
+    /// What lies on a shelf: name and price, a note, the tool and a colour.
+    #[allow(clippy::type_complexity)]
+    fn shelf(
+        &self,
+        sim: &World,
+        build: &Building,
+        groups: &[String],
+    ) -> Vec<((String, String), String, Tool, Option<[u8; 3]>)> {
+        let catalogue = sim.catalogue();
+        let price = |price: i32| format!("${price}");
+        let mut all = Vec::new();
+        match build.shelf {
+            Shelf::Walls => {
+                let each = format!("${} a metre", catalogue.wall_price);
+                all.push((
+                    ("Draw walls".into(), each),
+                    "Press at one corner, let go at the other".into(),
+                    Tool::Wall,
+                    None,
+                ));
+                all.push((
+                    ("Take walls down".into(), String::new()),
+                    "Along a line, for part of their price".into(),
+                    Tool::Breach,
+                    None,
+                ));
+                let openings = catalogue.kinds.values().filter(|kind| kind.is_opening());
+                for kind in openings {
+                    let tool = Tool::Opening(kind.key.clone());
+                    all.push((
+                        (kind.name.clone(), price(kind.price)),
+                        kind.blurb.clone(),
+                        tool,
+                        None,
+                    ));
+                }
+                all.push((
+                    ("Close an opening".into(), String::new()),
+                    "Makes a door or window plain wall".into(),
+                    Tool::Brick,
+                    None,
+                ));
+            }
+            Shelf::Paint => {
+                for paint in &catalogue.paints {
+                    let name = (paint.name.clone(), price(paint.price));
+                    all.push((
+                        name,
+                        "For a metre of one side".into(),
+                        Tool::Paint(paint.key.clone()),
+                        Some(paint.colour),
+                    ));
+                }
+            }
+            Shelf::Floors => {
+                for floor in &catalogue.floors {
+                    let name = (floor.name.clone(), price(floor.price));
+                    all.push((
+                        name,
+                        "A square metre; drag for more".into(),
+                        Tool::Floor(floor.key.clone()),
+                        Some(floor.colour),
+                    ));
+                }
+                all.push((
+                    ("Take a floor up".into(), String::new()),
+                    "Back to the lawn".into(),
+                    Tool::Bare,
+                    None,
+                ));
+            }
+            Shelf::Group(group) => {
+                let name = groups.get(group);
+                let kinds = catalogue
+                    .kinds
+                    .values()
+                    .filter(|kind| Some(&kind.group) == name && !kind.is_opening());
+                let mut kinds: Vec<_> = kinds.collect();
+                kinds.sort_by_key(|kind| kind.price);
+                for kind in kinds {
+                    let tool = Tool::Piece(kind.key.clone());
+                    all.push((
+                        (kind.name.clone(), price(kind.price)),
+                        kind.blurb.clone(),
+                        tool,
+                        None,
+                    ));
+                }
+            }
+        }
+        all
+    }
+
+    // ---- the rest ----
+
+    fn corner(&mut self, shown: &Shown, size: Vec2) {
+        let building = shown.build.is_some();
+        let words = if building { "Done" } else { "Build" };
+        let at = Vec2::new(size.x - 116.0, size.y - 46.0);
+        let over = self.zone(at, Vec2::new(106.0, 36.0), Press::Build);
+        self.rect(
+            at + Vec2::new(0.0, 2.0),
+            Vec2::new(106.0, 36.0),
+            10.0,
+            ink(0.2),
+        );
+        let ground = if building { moss() } else { clay() };
+        self.rect(
+            at,
+            Vec2::new(106.0, 36.0),
+            10.0,
+            if over {
+                ground * Vec4::new(1.2, 1.2, 1.2, 1.0)
+            } else {
+                ground
+            },
+        );
+        self.centred(words, at, Vec2::new(106.0, 36.0), 18.0, paper(1.0));
+        let others = [
+            (shown.walls.words(), 92.0, Press::Walls),
+            ("Home file", 84.0, Press::Files),
+            ("Help", 54.0, Press::Help),
+        ];
+        let wide: f32 = others.iter().map(|(_, wide, _)| wide + 4.0).sum::<f32>() + 8.0;
+        let from = Vec2::new(at.x - wide - 6.0, at.y + 2.0);
+        self.slip(from, Vec2::new(wide, 32.0), 0.94, 8.0);
+        let mut x = from.x + 6.0;
+        for (words, wide, press) in others {
+            self.button(
+                words,
+                Vec2::new(x, from.y + 4.0),
+                Vec2::new(wide, 24.0),
+                false,
+                press,
+            );
+            x += wide + 4.0;
+        }
+    }
+
+    /// What is wrong with the home, said as long as it is so.
+    fn troubles(&mut self, shown: &Shown, size: Vec2) {
+        let all = &shown.troubles;
+        if all.is_empty() {
+            return;
+        }
+        let wide = all
+            .iter()
+            .take(5)
+            .map(|t| ui::advance(t, 14.0))
+            .fold(120.0, f32::max)
+            + 40.0;
+        let tall = 14.0 + all.len().min(5) as f32 * 20.0;
+        let at = Vec2::new(
+            size.x - wide - 10.0,
+            10.0 + if size.x < 1000.0 { 64.0 } else { 0.0 },
+        );
+        self.slip(at, Vec2::new(wide, tall), 0.95, 10.0);
+        for (i, words) in all.iter().take(5).enumerate() {
+            let y = at.y + 7.0 + i as f32 * 20.0;
+            self.rect(
+                Vec2::new(at.x + 12.0, y + 6.0),
+                Vec2::splat(8.0),
+                4.0,
+                clay(),
+            );
+            self.text(words, Vec2::new(at.x + 27.0, y + 15.0), 14.0, ink(1.0));
+        }
+    }
+
+    fn notes(&mut self, shown: &Shown, size: Vec2) {
+        let mut y = size.y - 62.0;
+        for note in shown.notes.iter().rev().take(4) {
+            let fade = note.left.min(1.0);
+            let wide = ui::advance(&note.words, 15.0) + 24.0;
+            let at = Vec2::new((size.x - wide) / 2.0, y);
+            self.rect(at, Vec2::new(wide, 27.0), 8.0, ink(0.86 * fade));
+            let colour = if note.bad {
+                linear([255, 190, 160])
+            } else {
+                linear([252, 240, 214])
+            };
+            self.text(
+                &note.words,
+                at + Vec2::new(12.0, 18.5),
+                15.0,
+                colour.extend(fade),
+            );
+            y -= 32.0;
+        }
+    }
+
+    fn menu(&mut self, menu: &Menu, size: Vec2) {
+        let wide = (menu.choices.iter())
+            .map(|c| ui::advance(&c.words, 15.0).max(ui::advance(&c.note, 12.0)) + 28.0)
+            .fold(ui::advance(&menu.title, 14.0) + 48.0, f32::max)
+            .min(300.0);
+        let tall = 32.0 + menu.choices.len() as f32 * 38.0 + 4.0;
+        let at = (menu.at / self.unit + Vec2::new(12.0, -14.0))
+            .min(size - Vec2::new(wide + 8.0, tall + 8.0))
+            .max(Vec2::splat(8.0));
+        self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
+        self.fitted(
+            &menu.title,
+            at + Vec2::new(12.0, 20.0),
+            14.0,
+            wide - 44.0,
+            ink(0.62),
+        );
+        self.button(
+            "×",
+            at + Vec2::new(wide - 28.0, 6.0),
+            Vec2::new(20.0, 18.0),
+            false,
+            Press::CloseMenu,
+        );
+        for (i, choice) in menu.choices.iter().enumerate() {
+            let place = at + Vec2::new(6.0, 30.0 + i as f32 * 38.0);
+            let over = self.zone(place, Vec2::new(wide - 12.0, 35.0), Press::Choose(i));
+            self.rect(
+                place,
+                Vec2::new(wide - 12.0, 35.0),
+                6.0,
+                if over {
+                    straw().with_w(0.45)
+                } else {
+                    ink(0.05)
+                },
+            );
+            let pen = if choice.note.is_empty() { 22.5 } else { 16.0 };
+            self.fitted(
+                &choice.words,
+                place + Vec2::new(8.0, pen),
+                15.0,
+                wide - 28.0,
+                ink(1.0),
+            );
+            self.fitted(
+                &choice.note,
+                place + Vec2::new(8.0, 29.5),
+                12.0,
+                wide - 28.0,
+                ink(0.6),
+            );
+        }
+    }
+
+    fn files(&mut self, shown: &Shown, size: Vec2) {
+        let wide = 330.0;
+        let others: Vec<_> = shown.others.iter().take(5).collect();
+        let more = others.len() as f32 * 32.0;
+        let tall = 162.0 + more + Setting::ALL.len() as f32 * 30.0;
+        let at = size - Vec2::new(wide + 10.0, tall + 58.0);
+        self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
+        self.text("The home", at + Vec2::new(14.0, 24.0), 17.0, clay());
+        self.text(
+            "It is kept by itself while you play.",
+            at + Vec2::new(14.0, 42.0),
+            13.0,
+            ink(0.65),
+        );
+        let each = Vec2::new(wide - 28.0, 27.0);
+        for (i, (words, press)) in [
+            ("Write this home into a file", Press::KeepHome),
+            ("Move into a home from a file", Press::OpenHome),
+            ("Start anew in the first home", Press::StartAnew),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.button(
+                words,
+                at + Vec2::new(14.0, 52.0 + i as f32 * 32.0),
+                each,
+                false,
+                press,
+            );
+        }
+        for (i, (id, name)) in others.into_iter().enumerate() {
+            let place = at + Vec2::new(14.0, 148.0 + i as f32 * 32.0);
+            self.button(
+                &format!("Go to {name}"),
+                place,
+                each,
+                false,
+                Press::Visit(*id),
+            );
+        }
+        let mut y = at.y + 154.0 + more;
+        for setting in Setting::ALL {
+            self.text(
+                setting.title(),
+                Vec2::new(at.x + 14.0, y + 17.0),
+                14.0,
+                ink(1.0),
+            );
+            let x = at.x + wide - 128.0;
+            self.button(
+                "-",
+                Vec2::new(x, y),
+                Vec2::new(28.0, 24.0),
+                false,
+                Press::Step(setting, -1),
+            );
+            let words = format!("{}%", shown.settings.percent(setting));
+            self.centred(
+                &words,
+                Vec2::new(x + 28.0, y),
+                Vec2::new(58.0, 24.0),
+                14.0,
+                ink(0.8),
+            );
+            self.button(
+                "+",
+                Vec2::new(x + 86.0, y),
+                Vec2::new(28.0, 24.0),
+                false,
+                Press::Step(setting, 1),
+            );
+            y += 30.0;
+        }
+    }
+
+    fn help(&mut self, size: Vec2) {
+        let lines = [
+            (
+                "Click somebody",
+                "to see how they are and to tell them what to do",
+            ),
+            (
+                "Click a thing, a person or the floor",
+                "to choose what the selected one does there",
+            ),
+            (
+                "Everybody",
+                "looks after themselves when nobody tells them anything",
+            ),
+            (
+                "Build",
+                "stops the time; draw walls, choose pieces, click to put them down",
+            ),
+            (
+                "Drag with the right button",
+                "to move the picture; with the middle one to turn it",
+            ),
+            (
+                "Wheel",
+                "to come closer; with fingers: drag, pinch and twist",
+            ),
+        ];
+        let keys = [
+            (controls::PAUSE, "stops and starts the time"),
+            (controls::SLOW, "to 3: how fast it passes"),
+            (controls::NEXT_PERSON, "goes to the next person"),
+            (controls::BUILD, "builds"),
+            (controls::TURN_PIECE, "turns a piece"),
+            (controls::WALLS, "shows the walls cut, up or down"),
+        ];
+        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 300.0);
+        let at = (size - Vec2::new(wide, tall)) / 2.0;
+        self.slip(at, Vec2::new(wide, tall), 0.97, 12.0);
+        self.text("How to play", at + Vec2::new(16.0, 28.0), 19.0, clay());
+        self.button(
+            "×",
+            at + Vec2::new(wide - 34.0, 10.0),
+            Vec2::new(24.0, 22.0),
+            false,
+            Press::Help,
+        );
+        let mut y = at.y + 52.0;
+        for (what, does) in lines {
+            self.text(what, Vec2::new(at.x + 16.0, y), 14.0, ink(1.0));
+            let x = at.x + 24.0 + ui::advance(what, 14.0);
+            self.fitted(
+                does,
+                Vec2::new(x, y),
+                14.0,
+                at.x + wide - x - 12.0,
+                ink(0.68),
+            );
+            y += 22.0;
+        }
+        y += 8.0;
+        for (i, (action, does)) in keys.into_iter().enumerate() {
+            let x = at.x + 16.0 + (i % 2) as f32 * wide / 2.0;
+            let line = y + (i / 2) as f32 * 26.0;
+            let key = controls::keys_of(action);
+            let long = ui::advance(&key, 13.0) + 14.0;
+            self.rect(
+                Vec2::new(x, line - 14.0),
+                Vec2::new(long, 20.0),
+                5.0,
+                ink(0.1),
+            );
+            self.text(&key, Vec2::new(x + 7.0, line + 1.0), 13.0, ink(1.0));
+            self.text(does, Vec2::new(x + long + 8.0, line + 1.0), 14.0, ink(0.7));
+        }
+    }
+}

@@ -1,1 +1,5 @@
-{}
+{
+  "release": "household-kit",
+  "tarUrl": "https://github.com/moritzbrantner/asset-tooling/releases/download/household-kit-v1/household-kit.kit.tar",
+  "tarSha256": "ae52dd0d4ff2c305ac113642c0d7c5e364b5029cc62be66d65c6defe2fe770b9"
+}

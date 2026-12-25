@@ -62,9 +62,9 @@ const HOURS: [Hour; 5] = [
     Hour {
         high: 0.25,
         ev100: 11.9,
-        sun: 10_000.0,
+        sun: 13_000.0,
         sun_colour: Vec3::new(1.0, 0.76, 0.50),
-        ambient: 3_300.0,
+        ambient: 5_000.0,
         ambient_colour: Vec3::new(0.95, 0.90, 0.88),
         air: Vec3::new(0.46, 0.52, 0.56),
     },

@@ -3,6 +3,7 @@
 // and takes the home's file in again. Saves pictures of it into OUT.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2|webgpu]
+//     [--kit none]   (the page at URL has no kit yet, though one is pinned here)
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
 // with its software renderer: this shows that the page loads, draws and plays, not how fast.
@@ -35,6 +36,8 @@ if (!url) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${server.address().port}/`;
 }
+const pin = await readFile(path.join(import.meta.dirname, "../assets/household-kit.pin.json"), "utf8");
+const kit = option("--kit") !== "none" && Boolean(JSON.parse(pin).tarUrl);
 const renderer = option("--renderer") ?? "webgl2";
 if (renderer) url += `?renderer=${renderer}`;
 
@@ -110,19 +113,22 @@ try {
 
   const start = Date.now();
   await page.goto(url);
-  const loaded = await until("the first frame", (s) => s.people.length > 0);
-  console.log(`loaded in ${Date.now() - start} ms on ${loaded.renderer}, ${loaded.stocked ? "with the kit" : "with plain shapes"}`);
+  await until("the first frame", (s) => s.people.length > 0);
+  console.log(`first frame after ${Date.now() - start} ms`);
+  // The kit comes after it, if one is pinned.
+  const loaded = await until("the kit", (s) => s.stocked || !kit);
+  console.log(`all there after ${Date.now() - start} ms on ${loaded.renderer}, ${loaded.stocked ? "with the kit" : "with plain shapes"}`);
   if (renderer === "webgl2") check(`drawn with ${loaded.renderer}`, /webgl/i.test(loaded.renderer));
   if (zone(loaded, "Help") && loaded.help) await press("Help");
   await picture("home");
 
-  // Somebody is told to do something and does it.
+  // Somebody is told to do something and does it: short things first, for work calls at eight.
   const who = loaded.people.find((p) => p.at) ?? loaded.people[0];
   // Pressing the one who is selected already would make the camera follow them.
   if (loaded.selected !== who.id) await press(`Person(PersonId(${who.id}))`);
   await until("the selection", (s) => s.selected === who.id);
   let menu = null;
-  for (const kind of ["bookshelf", "plant", "fridge", "sofa", "basin"]) {
+  for (const kind of ["plant", "basin", "fridge", "sofa", "bookshelf"]) {
     for (const thing of (await state()).objects.filter((o) => o.kind === kind)) {
       await page.mouse.click(...thing.at, { delay: 40 });
       menu = await until("a menu", (s) => s.menu?.some((words) => !/^Go/.test(words)), 8).catch(() => null);

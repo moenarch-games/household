@@ -30,8 +30,16 @@ pub fn ready() {
     }
 }
 
-/// Shows `message` instead of the game.
+/// Shows `message` instead of the game. If WebGPU is what failed, the page starts again on WebGL 2;
+/// the home is kept between visits. An address that names a renderer gets to see the failure.
 pub fn show_error(message: &str) {
+    if message.to_lowercase().contains("gpu")
+        && query("renderer").is_none()
+        && let Some(window) = web_sys::window()
+        && window.location().set_search("renderer=webgl2").is_ok()
+    {
+        return;
+    }
     let note = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id("note"));

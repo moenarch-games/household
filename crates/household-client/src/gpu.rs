@@ -208,6 +208,10 @@ impl Gpu {
             return Self::webgl(&window).await;
         }
         let (adapter, device) = request?;
+        #[cfg(target_arch = "wasm32")]
+        device.0.set_device_lost_callback(|reason, message| {
+            crate::web::show_error(&format!("the GPU was lost ({reason:?}): {message}"));
+        });
         let surface = instance
             .create_surface(window.clone())
             .map_err(|error| format!("no GPU surface: {error}"))?;

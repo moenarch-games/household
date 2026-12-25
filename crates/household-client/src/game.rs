@@ -1,0 +1,1241 @@
+//! Plays a [`World`] for the player at this screen: what they press becomes commands, and what
+//! is there is drawn. Only commands change the world, in this one place ([`Game::command`]), as
+//! they will when they travel to a server first.
+
+mod aim;
+mod choices;
+mod hand;
+
+use crate::audio::{Sounds, heard};
+use crate::camera::Camera;
+use crate::controls::{self, Controls};
+use crate::files::Ask;
+use crate::gpu::Gpu;
+use crate::hud::{self, Building, Choice, Hud, Menu, Note, Press, Shelf, Shown, Tool};
+use crate::release::Release;
+use crate::settings::{Setting, Settings};
+use crate::stage::{Mark, Stage, View, Walls, metres};
+use crate::store::{self, Kept};
+use crate::{TICK, light, words};
+use choices::{Deed, Hit};
+use hand::Hand;
+use household_sim::grid::Spot;
+use household_sim::home::{HouseholdId, LotId};
+use household_sim::person::PersonId;
+use household_sim::picture::Album;
+use household_sim::save::Home;
+use household_sim::survey::Trouble;
+use household_sim::task::{Activity, Setback, Spotted};
+use household_sim::world::{Command, Event, PlayerId, Refusal, Speed, World};
+use household_sim::{Build, Catalogue, starter};
+use render_engine::glam::{Mat4, Vec2, Vec3};
+use serde_json::json;
+use std::collections::BTreeMap;
+
+/// The player at this screen.
+pub const ME: PlayerId = PlayerId(1);
+
+/// How a drag moves the camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drag {
+    Pan,
+    Orbit,
+}
+
+/// Seconds between two times the world is kept.
+const KEEP: f32 = 45.0;
+
+type Said = Result<(i32, Vec<Trouble>), Refusal>;
+
+pub struct Game {
+    sim: World,
+    album: Album,
+    lot: LotId,
+    stage: Stage,
+    camera: Camera,
+    controls: Controls,
+    settings: Settings,
+    sounds: Option<Sounds>,
+    before: BTreeMap<PersonId, Spot>,
+    due: f32,
+    time: f32,
+    selected: Option<PersonId>,
+    follows: bool,
+    /// The slip with choices, what it is about and what each does.
+    menu: Option<(Menu, Vec<Deed>)>,
+    notes: Vec<Note>,
+    /// Building: the hand, and the speed to go back to.
+    building: Option<(Hand, Speed)>,
+    shelf: Shelf,
+    page: usize,
+    said: Option<(Build, Said)>,
+    walls: Walls,
+    files: bool,
+    help: bool,
+    pointer: Option<Vec2>,
+    hud: Hud,
+    frame: Vec2,
+    density: f32,
+    asks: Vec<Ask>,
+    /// Whether the home is kept; pictures are taken without touching the player's.
+    keeps: bool,
+    until_kept: f32,
+    rings: BTreeMap<PersonId, f32>,
+    /// Trouble with the home, worked out again when it changes.
+    troubles: (Option<household_sim::Lot>, Vec<Trouble>),
+    graded: bool,
+    /// Without the interface, for pictures.
+    bare: bool,
+}
+
+impl Game {
+    /// Goes on where the player left off, or begins anew.
+    pub fn new(gpu: &mut Gpu, sounds: Option<Sounds>, keeps: bool) -> Self {
+        let mut notes = Vec::new();
+        let kept = keeps.then(|| store::read(Kept::World)).flatten();
+        let kept = kept.and_then(|text| {
+            World::load(&text, Catalogue::own())
+                .inspect_err(|why| {
+                    notes.push(note(format!("The home could not be read: {why}"), true))
+                })
+                .ok()
+        });
+        let seed = if keeps { crate::new_seed() } else { 1 };
+        let (sim, album) =
+            kept.unwrap_or_else(|| (starter::start(seed, ME, Catalogue::own()), Album::new()));
+        let mut game = Self {
+            lot: LotId(0),
+            stage: Stage::new(&mut gpu.world),
+            camera: Camera::new(Vec2::ONE),
+            controls: Controls::new(),
+            settings: Settings::open(keeps),
+            sounds,
+            before: BTreeMap::new(),
+            due: 0.0,
+            time: 0.0,
+            selected: None,
+            follows: false,
+            menu: None,
+            notes,
+            building: None,
+            shelf: Shelf::default(),
+            page: 0,
+            said: None,
+            walls: Walls::Cut,
+            files: false,
+            help: false,
+            pointer: None,
+            hud: Hud::default(),
+            frame: Vec2::new(1280.0, 720.0),
+            density: 1.0,
+            asks: Vec::new(),
+            keeps,
+            until_kept: KEEP,
+            rings: BTreeMap::new(),
+            troubles: (None, Vec::new()),
+            graded: false,
+            bare: false,
+            sim,
+            album,
+        };
+        game.arrive();
+        game
+    }
+
+    /// Looks at the player's own home and its people.
+    fn arrive(&mut self) {
+        let household = self.household();
+        let _ = self.sim.join(ME, household);
+        self.lot = self.sim.home_of(household).unwrap_or(LotId(0));
+        self.selected = self.sim.members(household).next().map(|(id, _)| id);
+        (self.menu, self.building, self.said) = (None, None, None);
+        self.follows = false;
+        self.camera = Camera::new(self.size());
+        self.remember();
+    }
+
+    fn size(&self) -> Vec2 {
+        let size = self.sim.lot(self.lot).map_or((16, 13), |lot| lot.size);
+        Vec2::new(f32::from(size.0), f32::from(size.1))
+    }
+
+    fn household(&self) -> HouseholdId {
+        let seat = self.sim.state.players.get(&ME).map(|seat| seat.household);
+        let first = || self.sim.state.households.keys().next().copied();
+        seat.or_else(first).unwrap_or(HouseholdId(0))
+    }
+
+    fn remember(&mut self) {
+        self.before = self
+            .sim
+            .state
+            .people
+            .iter()
+            .map(|(&id, p)| (id, p.spot))
+            .collect();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn sim(&mut self) -> &mut World {
+        &mut self.sim
+    }
+
+    pub fn stock(&mut self, gpu: &mut Gpu, release: Release) {
+        self.stage.stock(&mut gpu.world, release);
+    }
+
+    pub fn set_frame(&mut self, frame: Vec2, density: f32) {
+        (self.frame, self.density) = (frame, density);
+    }
+
+    /// The size of a layout pixel: smaller on small screens.
+    fn unit(&self) -> f32 {
+        let fit = (self.frame / Vec2::new(1180.0, 660.0)).min_element();
+        fit.clamp(0.55 * self.density.max(1.0), 2.2) * self.settings.share(Setting::HudSize)
+    }
+
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    pub fn controls(&mut self) -> &mut Controls {
+        &mut self.controls
+    }
+
+    pub fn unlock_sound(&mut self) {
+        if let Some(sounds) = &mut self.sounds {
+            sounds.unlock();
+        }
+    }
+
+    fn cue(&mut self, kind: &str, at: Option<Vec3>) {
+        let now = f64::from(self.time) * 1000.0;
+        if let Some(sounds) = &mut self.sounds {
+            sounds.cue(kind, at, now);
+        }
+    }
+
+    pub fn note(&mut self, words: impl Into<String>, bad: bool) {
+        self.notes.push(note(words.into(), bad));
+        if self.notes.len() > 6 {
+            self.notes.remove(0);
+        }
+    }
+
+    // ---- the world ----
+
+    /// The one way anything of the player's gets into the world.
+    pub fn command(&mut self, command: Command) -> bool {
+        match self.sim.apply(ME, &command) {
+            Ok(()) => {
+                self.said = None;
+                true
+            }
+            Err(refusal) => {
+                self.note(words::upper(&refusal.to_string()), true);
+                self.cue("ui.refused", None);
+                false
+            }
+        }
+    }
+
+    /// Moves on by some seconds: keys, camera and as many ticks as have come due.
+    pub fn play(&mut self, seconds: f32) {
+        self.time += seconds;
+        self.keys(seconds);
+        self.camera.update(seconds);
+        self.due += seconds / TICK;
+        let mut ticks = 0;
+        while self.due >= 1.0 {
+            self.due -= 1.0;
+            ticks += 1;
+            // After a long pause of the machine the world does not hurry after it.
+            if ticks <= 5 {
+                self.remember();
+                self.sim.tick();
+            }
+        }
+        let events = self.sim.take_events();
+        for event in events {
+            self.tell(&event);
+        }
+        self.listen(seconds);
+        for note in &mut self.notes {
+            note.left -= seconds;
+        }
+        self.notes.retain(|note| note.left > 0.0);
+        self.until_kept -= seconds;
+        if self.until_kept < 0.0 {
+            self.keep();
+        }
+    }
+
+    fn tell(&mut self, event: &Event) {
+        let ours = self.household();
+        let name = |id: PersonId| {
+            let person = self.sim.person(id).filter(|p| p.household == ours);
+            person.map(|p| p.name.clone())
+        };
+        let (words, bad, sound) = match *event {
+            Event::Setback {
+                person,
+                because,
+                told: true,
+                ref what,
+            } if because != Setback::Cancelled => {
+                let Some(name) = name(person) else { return };
+                let what = words::plan(&self.sim, self.lot, what);
+                (
+                    format!("{name} could not {what}: {}", words::setback(because)),
+                    true,
+                    "ui.refused",
+                )
+            }
+            Event::Paid { person, amount } => {
+                let Some(name) = name(person) else { return };
+                (
+                    format!("{name} brought ${amount} home from work"),
+                    false,
+                    "money",
+                )
+            }
+            Event::Sold { person, amount } => {
+                let Some(name) = name(person) else { return };
+                (
+                    format!("{name} sold a picture for ${amount}"),
+                    false,
+                    "money",
+                )
+            }
+            Event::Bills {
+                household,
+                amount,
+                owed,
+            } if household == ours => {
+                if owed > 0 {
+                    (
+                        format!("${owed} of the bills could not be paid"),
+                        true,
+                        "ui.refused",
+                    )
+                } else {
+                    (format!("The day's bills: ${amount}"), false, "")
+                }
+            }
+            Event::MissedWork(person) => {
+                let Some(name) = name(person) else { return };
+                (format!("{name} missed work"), true, "ui.refused")
+            }
+            Event::Accident(person) => {
+                let Some(name) = name(person) else { return };
+                (
+                    format!("{name} did not get to a toilet in time"),
+                    true,
+                    "ui.refused",
+                )
+            }
+            Event::Woken(person) => {
+                let Some(name) = name(person) else { return };
+                (format!("{name} was woken by a noise"), true, "")
+            }
+            Event::Said { well, person, .. } if self.selected == Some(person) => {
+                self.cue(if well { "talk.well" } else { "talk.badly" }, None);
+                return;
+            }
+            _ => return,
+        };
+        self.note(words, bad);
+        if !sound.is_empty() {
+            self.cue(sound, None);
+        }
+    }
+
+    /// What people are heard doing.
+    fn listen(&mut self, seconds: f32) {
+        if self.sounds.is_none() || self.sim.speed() == Speed::Paused {
+            return;
+        }
+        let quick = (self.sim.speed().steps() as f32).sqrt();
+        let mut due = Vec::new();
+        for (&id, person) in &self.sim.state.people {
+            let errand = person.queue.first().and_then(|task| task.acting());
+            let Some((cue, every)) = errand.and_then(|errand| heard(errand.movement)) else {
+                self.rings.remove(&id);
+                continue;
+            };
+            let left = self.rings.entry(id).or_insert(0.0);
+            *left -= seconds * quick;
+            if *left <= 0.0 {
+                *left = every;
+                due.push((cue, self.stage.whereabouts(id)));
+            }
+        }
+        for (cue, at) in due {
+            self.cue(cue, at);
+        }
+    }
+
+    /// Keeps the world for the next time.
+    pub fn keep(&mut self) {
+        self.until_kept = KEEP;
+        if !self.keeps {
+            return;
+        }
+        if let Err(why) = store::write(Kept::World, &self.sim.save(&self.album)) {
+            self.note(format!("The home is not kept: {why}"), true);
+        }
+    }
+
+    /// A file the player chose or dropped on the window.
+    pub fn receive(&mut self, name: &str, bytes: &[u8]) {
+        if bytes.first() == Some(&b'{') {
+            let text = String::from_utf8_lossy(bytes);
+            match Home::read(&text, self.sim.catalogue()) {
+                Ok(home) => self.move_in(home),
+                Err(why) => self.note(format!("That home cannot be used: {why}"), true),
+            }
+            return;
+        }
+        match crate::picture::bring(name, bytes) {
+            Ok((meta, bytes)) => {
+                let (id, name) = (meta.id, meta.name.clone());
+                if !self.command(Command::Bring(meta)) {
+                    return;
+                }
+                self.album.insert(id, bytes);
+                self.note(format!("“{name}” can be hung or laid down now"), false);
+                if self.building.is_none() {
+                    self.toggle_build();
+                }
+                let own = hud::groups(&self.sim)
+                    .iter()
+                    .position(|group| group == "Your own");
+                (self.shelf, self.page) = (own.map_or(Shelf::Walls, Shelf::Group), 0);
+                if let Some((hand, _)) = &mut self.building {
+                    hand.picture = Some(id);
+                    hand.drop();
+                    if !matches!(hand.tool, Tool::Piece(_)) {
+                        hand.tool = Tool::Piece("picture".into());
+                    }
+                }
+            }
+            Err(why) => self.note(words::upper(&why), true),
+        }
+    }
+
+    /// A household from a file becomes the neighbour of those that are here, and the player goes
+    /// to it. Theirs lives on and can be gone back to.
+    fn move_in(&mut self, home: Home) {
+        if self.sim.state.lots.len() >= 8 {
+            self.note("There is no room for more homes; start anew first", true);
+            return;
+        }
+        let returned = home.returned.len();
+        self.album.extend(home.album.clone());
+        let east = self
+            .sim
+            .state
+            .lots
+            .values()
+            .map(|l| l.at.0 + i32::from(l.size.0) * 1000)
+            .max();
+        let (household, _) = self.sim.settle_home(home, (east.unwrap_or(0) + 8000, 0));
+        self.visit(household);
+        let name = self
+            .sim
+            .state
+            .households
+            .get(&household)
+            .map_or(String::new(), |h| h.name.clone());
+        self.note(format!("{name} have moved in"), false);
+        if returned > 0 {
+            self.note(
+                format!("{returned} pieces did not fit; their price was given back"),
+                true,
+            );
+        }
+    }
+
+    fn visit(&mut self, household: HouseholdId) {
+        self.leave_build();
+        let _ = self.sim.join(ME, household);
+        self.files = false;
+        self.arrive();
+    }
+
+    // ---- building ----
+
+    fn toggle_build(&mut self) {
+        self.menu = None;
+        if self.building.is_some() {
+            self.leave_build();
+        } else {
+            let wish = self
+                .sim
+                .state
+                .players
+                .get(&ME)
+                .map_or(Speed::Normal, |seat| seat.wish);
+            if self.sim.may_build(ME, self.lot).is_ok()
+                && self.command(Command::Speed(Speed::Paused))
+            {
+                self.building = Some((Hand::default(), wish));
+            }
+        }
+    }
+
+    fn leave_build(&mut self) {
+        if let Some((_, wish)) = self.building.take() {
+            self.command(Command::Speed(wish));
+            self.said = None;
+            self.keep();
+        }
+    }
+
+    fn hand(&mut self) -> Option<&mut Hand> {
+        self.building.as_mut().map(|(hand, _)| hand)
+    }
+
+    fn turn(&mut self) {
+        if let Some(hand) = self.hand() {
+            hand.turn = hand.turn.next();
+        }
+    }
+
+    fn sell(&mut self) {
+        let Some(object) = self.hand().and_then(|hand| hand.lifted.take()) else {
+            return;
+        };
+        if self.command(Command::Build {
+            lot: self.lot,
+            what: Build::Sell { object },
+        }) {
+            self.cue("money", None);
+        }
+    }
+
+    fn ray(&self) -> Option<(Vec3, Vec3)> {
+        self.pointer.map(|at| self.camera.ray(at, self.frame))
+    }
+
+    fn is_on_paper(&self) -> bool {
+        self.pointer.is_some_and(|at| self.hud.covers(at))
+    }
+
+    /// The change the hand would make at the pointer.
+    fn meant(&self) -> Option<Build> {
+        let (hand, _) = self.building.as_ref()?;
+        let ray = self.ray().filter(|_| !self.is_on_paper())?;
+        let wall = aim::wall(&self.sim, self.lot, ray, self.walls, self.camera.yaw());
+        hand.build(&self.sim, self.sim.lot(self.lot)?, aim::floor(ray)?, wall)
+    }
+
+    /// What the simulation says to it, asked once for each change.
+    fn ask(&mut self) {
+        let Some(what) = self.meant() else {
+            self.said = None;
+            return;
+        };
+        if self.said.as_ref().is_some_and(|(known, _)| *known == what) {
+            return;
+        }
+        let said = self.sim.preview(self.household(), self.lot, &what);
+        self.said = Some((what, said));
+    }
+
+    fn carry_out(&mut self) {
+        let Some(what) = self.meant() else {
+            return;
+        };
+        let (before, lot) = (self.sim.troubles(self.lot), self.lot);
+        let moved = matches!(what, Build::Move { .. });
+        if self.command(Command::Build { lot, what }) {
+            self.cue("built", None);
+            if moved {
+                self.hand().into_iter().for_each(Hand::drop);
+            }
+            let after = self.sim.troubles(lot);
+            for trouble in after
+                .iter()
+                .filter(|trouble| !before.contains(trouble))
+                .take(3)
+            {
+                self.note(words::home_trouble(&self.sim, lot, trouble), true);
+            }
+        }
+    }
+
+    // ---- the pointer ----
+
+    pub fn point(&mut self, at: Option<Vec2>) {
+        self.pointer = at;
+    }
+
+    /// Whether a press here is the interface's or draws something, and not the camera's.
+    pub fn grabs(&self, at: Vec2) -> bool {
+        self.hud.covers(at) || self.building.as_ref().is_some_and(|(hand, _)| hand.draws())
+    }
+
+    pub fn press(&mut self, at: Vec2) {
+        self.pointer = Some(at);
+        if let Some(press) = self.hud.press_at(at) {
+            self.cue("ui.click", None);
+            self.pressed(press);
+            return;
+        }
+        if self.hud.covers(at) {
+            return;
+        }
+        if self.menu.take().is_some() {
+            return;
+        }
+        let Some(ray) = self.ray() else {
+            return;
+        };
+        let hit = aim::at(&self.sim, self.lot, &self.stage, ray);
+        if let Some((hand, _)) = &mut self.building {
+            if hand.draws() {
+                hand.from = aim::floor(ray);
+            } else if hand.tool == Tool::Hand && hand.lifted.is_none() {
+                // Everything that stands can be taken up, but what hangs or lies is found by its place.
+                let object = match hit {
+                    Some(Hit::Object(id)) => Some(id),
+                    _ => self.sim.lot(self.lot).and_then(|lot| {
+                        let floor = aim::floor(ray)?;
+                        let cell =
+                            Spot::new((floor.x * 1000.0) as i32, (floor.y * 1000.0) as i32).cell();
+                        let mut all = lot.furniture(self.sim.catalogue());
+                        all.find(|(_, o, kind)| o.cells(kind).any(|c| c == cell))
+                            .map(|(id, _, _)| id)
+                    }),
+                };
+                if let Some(id) = object {
+                    let turn = self
+                        .sim
+                        .lot(self.lot)
+                        .and_then(|lot| Some(lot.objects.get(&id)?.turn));
+                    (hand.lifted, hand.turn) = (Some(id), turn.unwrap_or_default());
+                    self.said = None;
+                }
+            } else {
+                self.carry_out();
+            }
+            return;
+        }
+        let Some(hit) = hit else {
+            return;
+        };
+        match hit {
+            Hit::Person(id) if self.selected.is_none_or(|one| one == id) => self.select(id),
+            _ => self.offer(at, hit),
+        }
+    }
+
+    /// Opens the slip with what can be done there.
+    fn offer(&mut self, at: Vec2, hit: Hit) {
+        let all = choices::choices(&self.sim, self.lot, self.selected, hit);
+        if all.is_empty() {
+            if let Hit::Object(_) = hit {
+                let name = choices::title(&self.sim, self.lot, hit);
+                self.note(
+                    format!("Nothing to do with the {} by itself", name.to_lowercase()),
+                    false,
+                );
+            }
+            return;
+        }
+        let who = self
+            .selected
+            .and_then(|id| self.sim.person(id))
+            .map(|p| p.name.clone());
+        let title = choices::title(&self.sim, self.lot, hit);
+        let title = who.map_or(title.clone(), |who| {
+            format!("{who}: {}", title.to_lowercase())
+        });
+        let (choices, deeds) = all
+            .into_iter()
+            .map(|(words, note, deed)| (Choice { words, note }, deed))
+            .unzip();
+        self.menu = Some((Menu { at, title, choices }, deeds));
+    }
+
+    /// Lets go of what was begun with a press.
+    pub fn release(&mut self, at: Vec2) {
+        self.pointer = Some(at);
+        if self
+            .hand()
+            .is_some_and(|hand| hand.draws() && hand.from.is_some())
+        {
+            if !self.is_on_paper() {
+                self.carry_out();
+            }
+            self.hand().into_iter().for_each(|hand| hand.from = None);
+        }
+    }
+
+    pub fn drag(&mut self, how: Drag, by: Vec2) {
+        self.follows = false;
+        self.menu = None;
+        let share = self.settings.share(Setting::CameraSpeed);
+        match how {
+            Drag::Pan => {
+                let metres = self.camera.distance() / self.frame.y * share;
+                self.camera.pan(-by.x * metres * 0.55, by.y * metres * 0.75);
+            }
+            Drag::Orbit => {
+                let turn = by / self.frame.y * 3.0 * share;
+                self.camera.orbit(turn.x, turn.y);
+            }
+        }
+    }
+
+    pub fn wheel(&mut self, notches: f32) {
+        self.camera.zoom(notches * 0.16);
+    }
+
+    fn select(&mut self, id: PersonId) {
+        if self
+            .sim
+            .person(id)
+            .is_some_and(|p| p.household == self.household())
+        {
+            self.selected = Some(id);
+        } else {
+            self.note("They belong to another household", false);
+        }
+    }
+
+    pub fn pressed(&mut self, press: Press) {
+        match press {
+            Press::Person(id) => {
+                if self.selected == Some(id) {
+                    self.look(id);
+                }
+                self.select(id);
+            }
+            Press::Cancel(person, task) => {
+                self.command(Command::Cancel { person, task });
+            }
+            Press::Shift(person, task, to) => {
+                self.command(Command::Shift { person, task, to });
+            }
+            Press::Speed(speed) => {
+                if self.building.is_some() {
+                    self.note("Time stands still while you build", false);
+                } else {
+                    self.command(Command::Speed(speed));
+                }
+            }
+            Press::Build => self.toggle_build(),
+            Press::Walls => self.walls = self.walls.next(),
+            Press::Choose(i) => self.choose(i),
+            Press::CloseMenu => self.menu = None,
+            Press::Tool(tool) => {
+                self.said = None;
+                let first = self.first_picture();
+                let picks = matches!(&tool, Tool::Piece(key) if self.sim.catalogue().kind_of(key).is_some_and(|k| k.picture));
+                if let Some(hand) = self.hand() {
+                    hand.drop();
+                    // Pressed again, it is put away.
+                    hand.tool = if hand.tool == tool { Tool::Hand } else { tool };
+                    hand.picture = hand.picture.or(first);
+                    if picks && hand.picture.is_none() {
+                        self.pressed(Press::BringPicture);
+                    }
+                }
+            }
+            Press::Shelf(shelf) => (self.shelf, self.page) = (shelf, 0),
+            Press::Page(by) => self.page = self.page.saturating_add_signed(by as isize),
+            Press::WholeRoom => {
+                self.hand()
+                    .into_iter()
+                    .for_each(|hand| hand.whole_room = !hand.whole_room);
+            }
+            Press::Turn => self.turn(),
+            Press::Sell => self.sell(),
+            Press::BringPicture => self.asks.push(Ask::Pick { pictures: true }),
+            Press::Picture(id) => {
+                self.hand()
+                    .into_iter()
+                    .for_each(|hand| hand.picture = Some(id));
+                self.said = None;
+            }
+            Press::Files => self.files = !self.files,
+            Press::KeepHome => {
+                let household = self.household();
+                if let Some(text) = self.sim.write_home(household, &self.album) {
+                    let name = self
+                        .sim
+                        .state
+                        .households
+                        .get(&household)
+                        .map_or("home", |h| &h.name);
+                    let clean = |c: char| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '-'
+                        }
+                    };
+                    let name: String = name.chars().map(clean).collect();
+                    self.asks.push(Ask::Write {
+                        name: format!("{name}.household.json"),
+                        text,
+                    });
+                }
+            }
+            Press::OpenHome => self.asks.push(Ask::Pick { pictures: false }),
+            Press::StartAnew => {
+                self.leave_build();
+                self.sim = starter::start(crate::new_seed(), ME, Catalogue::own());
+                self.album.clear();
+                self.files = false;
+                if self.keeps {
+                    store::clear(Kept::World);
+                }
+                self.arrive();
+                self.note("A new Monday morning", false);
+            }
+            Press::Visit(household) => self.visit(household),
+            Press::Help => self.help = !self.help,
+            Press::Step(setting, steps) => {
+                self.settings.step(setting, steps);
+                if let Some(sounds) = &mut self.sounds {
+                    sounds.set_volume(self.settings.share(Setting::Volume));
+                }
+            }
+        }
+    }
+
+    fn first_picture(&self) -> Option<household_sim::picture::PictureId> {
+        let home = self.sim.state.households.get(&self.household())?;
+        home.pictures.keys().next().copied()
+    }
+
+    fn choose(&mut self, i: usize) {
+        let Some((_, deeds)) = self.menu.take() else {
+            return;
+        };
+        match deeds.get(i) {
+            Some(Deed::Tell(what)) => {
+                if let Some(person) = self.selected
+                    && self.command(Command::Order {
+                        person,
+                        what: *what,
+                    })
+                {
+                    self.cue("ui.order", None);
+                }
+            }
+            Some(&Deed::Lamp(object, switch)) => {
+                self.command(Command::Lamp {
+                    lot: self.lot,
+                    object,
+                    switch,
+                });
+            }
+            Some(&Deed::Select(id)) => self.select(id),
+            None => {}
+        }
+    }
+
+    fn look(&mut self, id: PersonId) {
+        if let Some(at) = self.stage.whereabouts(id) {
+            self.camera.look_at(Vec2::new(at.x, at.z));
+            self.follows = true;
+        }
+    }
+
+    fn keys(&mut self, seconds: f32) {
+        for action in self.controls.take_pressed() {
+            match action.as_str() {
+                controls::PAUSE => {
+                    let paused = self.sim.speed() == Speed::Paused;
+                    self.pressed(Press::Speed(if paused {
+                        Speed::Normal
+                    } else {
+                        Speed::Paused
+                    }));
+                }
+                controls::SLOW => self.pressed(Press::Speed(Speed::Normal)),
+                controls::FAST => self.pressed(Press::Speed(Speed::Fast)),
+                controls::FASTER => self.pressed(Press::Speed(Speed::Faster)),
+                controls::BUILD => self.toggle_build(),
+                controls::TURN_PIECE => self.turn(),
+                controls::SELL => self.sell(),
+                controls::WALLS => self.walls = self.walls.next(),
+                controls::HELP => self.help = !self.help,
+                controls::NEXT_PERSON => {
+                    let all: Vec<PersonId> = self
+                        .sim
+                        .members(self.household())
+                        .map(|(id, _)| id)
+                        .collect();
+                    let at = all.iter().position(|&id| Some(id) == self.selected);
+                    if let Some(&next) = all.get(at.map_or(0, |at| (at + 1) % all.len())) {
+                        self.selected = Some(next);
+                        self.look(next);
+                    }
+                }
+                controls::FOLLOW => {
+                    if let Some(id) = self.selected {
+                        self.look(id);
+                    }
+                }
+                controls::CANCEL => self.back(),
+                _ => {}
+            }
+        }
+        let speed = self.settings.share(Setting::CameraSpeed) * seconds;
+        let pan = Vec2::new(
+            self.controls.axis(controls::PAN_LEFT, controls::PAN_RIGHT),
+            self.controls.axis(controls::PAN_BACK, controls::PAN_AHEAD),
+        );
+        if pan != Vec2::ZERO {
+            self.follows = false;
+            let by = pan * speed * self.camera.distance() * 0.7;
+            self.camera.pan(by.x, by.y);
+        }
+        let turn = self
+            .controls
+            .axis(controls::TURN_LEFT, controls::TURN_RIGHT);
+        self.camera.orbit(turn * speed * 1.8, 0.0);
+        let zoom = self.controls.axis(controls::ZOOM_OUT, controls::ZOOM_IN);
+        self.camera.zoom(zoom * speed * 1.4);
+        if let Some(at) = self
+            .selected
+            .filter(|_| self.follows)
+            .and_then(|id| self.stage.whereabouts(id))
+        {
+            self.camera.look_at(Vec2::new(at.x, at.z));
+        }
+    }
+
+    /// Gives up whatever is open, one thing at a time.
+    pub fn back(&mut self) {
+        if self.menu.take().is_some() {
+            return;
+        }
+        if let Some((hand, _)) = &mut self.building {
+            if hand.lifted.is_some() || hand.from.is_some() {
+                hand.drop();
+            } else if hand.tool != Tool::Hand {
+                hand.tool = Tool::Hand;
+            } else {
+                self.leave_build();
+            }
+            self.said = None;
+            return;
+        }
+        (self.files, self.help) = (false, false);
+    }
+
+    // ---- the picture ----
+
+    /// Brings the stage to what is there now.
+    pub fn show(&mut self, gpu: &mut Gpu, seconds: f32) {
+        if self.building.is_some() {
+            self.ask();
+        }
+        let steps = self.sim.speed().steps() as f32;
+        let marks = self.marks();
+        let lifted = self.building.as_ref().and_then(|(hand, _)| hand.lifted);
+        let view = View {
+            sim: &self.sim,
+            lot: self.lot,
+            album: &self.album,
+            before: &self.before,
+            share: if steps > 0.0 {
+                self.due.clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+            seconds: if steps > 0.0 { seconds } else { 0.0 },
+            speed: steps,
+            walls: self.walls,
+            yaw: self.camera.yaw(),
+            marks,
+            lifted,
+        };
+        self.stage.show(&mut gpu.world, &view);
+    }
+
+    fn marks(&self) -> Vec<Mark> {
+        let mut all = Vec::new();
+        let Some(lot) = self.sim.lot(self.lot) else {
+            return all;
+        };
+        if self.building.is_some() {
+            if let Some((what, said)) = &self.said {
+                let good = said.as_ref().is_ok_and(|(_, troubles)| troubles.is_empty());
+                all = hand::marks(&self.sim, lot, what, good, self.walls != Walls::Up);
+            }
+            return all;
+        }
+        let Some((id, person)) = self
+            .selected
+            .and_then(|id| Some((id, self.sim.person(id)?)))
+        else {
+            return all;
+        };
+        if let Some(at) = self.stage.whereabouts(id) {
+            let place = Mat4::from_translation(Vec3::new(at.x, 0.0, at.z))
+                * Mat4::from_rotation_y(self.time * 0.4);
+            all.push(Mark {
+                name: "mark.ring".into(),
+                place,
+                tint: Vec3::new(0.85, 0.24, 0.1),
+                fade: 0.9,
+            });
+        }
+        // Where they were told to go.
+        let told = person.queue.iter().filter(|task| task.by.is_some());
+        for task in told {
+            let at = match task.what {
+                Activity::Go { to } => Some(to),
+                _ => task.errand().and_then(|errand| match errand.at {
+                    Spotted::Floor(spot) => Some(spot),
+                    _ => None,
+                }),
+            };
+            if let Some(at) = at {
+                let place =
+                    Mat4::from_translation(metres(at)) * Mat4::from_scale(Vec3::new(2.0, 1.0, 2.0));
+                all.push(Mark {
+                    name: "mark.dot".into(),
+                    place,
+                    tint: Vec3::new(0.85, 0.24, 0.1),
+                    fade: 0.8,
+                });
+            }
+        }
+        all
+    }
+
+    fn lay(&mut self) {
+        let unit = self.unit();
+        let home = self.household();
+        let lot = self.sim.lot(self.lot);
+        // People come and go while nothing is built: whoever is shut in is looked for as well.
+        let changed = self.troubles.0.as_ref().map(|l| (&l.walls, &l.objects))
+            != lot.map(|l| (&l.walls, &l.objects));
+        if changed {
+            self.troubles = (lot.cloned(), self.sim.troubles(self.lot));
+        }
+        let troubles: Vec<String> = self
+            .troubles
+            .1
+            .iter()
+            .map(|t| words::home_trouble(&self.sim, self.lot, t))
+            .collect();
+        let hover = self
+            .ray()
+            .filter(|_| !self.is_on_paper() && self.building.is_none());
+        let hover = hover.and_then(|ray| aim::at(&self.sim, self.lot, &self.stage, ray));
+        let hover = hover.filter(|hit| !matches!(hit, Hit::Floor(_)));
+        let hover = hover.map(|hit| choices::title(&self.sim, self.lot, hit));
+        let build = self.building.as_ref().map(|(hand, _)| {
+            let household = self.sim.state.households.get(&home);
+            let pictures = household.into_iter().flat_map(|h| h.pictures.values());
+            let says = self.said.as_ref().map(|(_, said)| match said {
+                Ok((price, troubles)) => match (troubles.first(), *price) {
+                    (Some(trouble), _) => {
+                        (words::home_trouble(&self.sim, self.lot, trouble), false)
+                    }
+                    (None, 0) => ("Costs nothing".into(), true),
+                    (None, price) if price < 0 => (format!("${} back", -price), true),
+                    (None, price) => (format!("${price}"), true),
+                },
+                Err(refusal) => (words::upper(&refusal.to_string()), false),
+            });
+            Building {
+                tool: &hand.tool,
+                shelf: self.shelf,
+                page: self.page,
+                whole_room: hand.whole_room,
+                says,
+                holds: hand.lifted.is_some(),
+                pictures: pictures.map(|p| (p.id, p.name.clone())).collect(),
+                picture: hand.picture,
+            }
+        });
+        let others = self
+            .sim
+            .state
+            .households
+            .iter()
+            .filter(|(id, _)| **id != home);
+        let shown = Shown {
+            sim: &self.sim,
+            lot: self.lot,
+            people: self.sim.members(home).map(|(id, _)| id).collect(),
+            selected: self.selected,
+            menu: self.menu.as_ref().map(|(menu, _)| menu),
+            notes: &self.notes,
+            build,
+            walls: self.walls,
+            settings: &self.settings,
+            files: self.files,
+            others: others.map(|(&id, h)| (id, h.name.clone())).collect(),
+            help: self.help,
+            pointer: self.pointer,
+            troubles,
+            hover,
+        };
+        self.hud = Hud::lay(&shown, self.frame, unit);
+    }
+
+    pub fn draw(&mut self, gpu: &mut Gpu, seconds: f32) -> Result<(), String> {
+        self.show(gpu, seconds);
+        self.lay();
+        if !self.graded {
+            self.graded = true;
+            gpu.set_grading(light::grading());
+        }
+        let share = if self.sim.speed() == Speed::Paused {
+            0.0
+        } else {
+            self.due
+        };
+        let minute = self.sim.minute() as f32 + share * self.sim.speed().steps() as f32 / 10.0;
+        let browser = cfg!(target_arch = "wasm32");
+        let mut scene = light::scene(
+            &self.sim,
+            self.lot,
+            &self.camera,
+            minute,
+            browser,
+            self.time,
+        );
+        if let Some(sounds) = &mut self.sounds {
+            sounds.pump(self.camera.eye(), self.camera.right());
+        }
+        if self.bare {
+            self.hud.items.clear();
+        }
+        gpu.render(&mut scene, &self.hud.items)
+    }
+
+    /// What the page's checks and the pictures' script look at.
+    pub fn state(&self, renderer: &str) -> String {
+        let seen = |at: Vec3| {
+            let at = self
+                .camera
+                .project(at, self.frame)
+                .unwrap_or(Vec2::splat(-1.0));
+            json!([at.x.round(), at.y.round()])
+        };
+        let home = self.sim.state.households.get(&self.household());
+        let people: Vec<_> = self
+            .sim
+            .members(self.household())
+            .map(|(id, p)| {
+                let queue: Vec<_> = (p.queue.iter())
+                    .map(|task| json!({"what": words::plan(&self.sim, self.lot, &task.what), "told": task.by.is_some()}))
+                    .collect();
+                json!({
+                    "id": id.0, "name": p.name, "doing": words::doing(&self.sim, p), "queue": queue,
+                    "mood": p.mood(), "at": self.stage.whereabouts(id).map(|at| seen(at + Vec3::Y)),
+                })
+            })
+            .collect();
+        let lot = self.sim.lot(self.lot);
+        let objects: Vec<_> = (lot.into_iter())
+            .flat_map(|lot| lot.furniture(self.sim.catalogue()))
+            .map(|(id, o, kind)| {
+                let up = kind.shape.height as f32 / 2000.0;
+                json!({"id": id.0, "kind": kind.key.as_str(), "at": seen(metres(o.middle(kind)) + Vec3::Y * up)})
+            })
+            .collect();
+        let zones: Vec<_> = (self.hud.zones.iter())
+            .map(|z| {
+                let middle = z.at + z.size / 2.0;
+                json!({"press": format!("{:?}", z.press), "at": [middle.x.round(), middle.y.round()]})
+            })
+            .collect();
+        let menu = self.menu.as_ref();
+        json!({
+            "renderer": renderer,
+            "stocked": self.stage.models.is_stocked(),
+            "day": self.sim.day(),
+            "minute": self.sim.minute(),
+            "step": self.sim.state.step,
+            "speed": format!("{:?}", self.sim.speed()),
+            "money": home.map(|h| h.money),
+            "pictures": home.map(|h| h.pictures.len()),
+            "homes": self.sim.state.lots.len(),
+            "building": self.building.is_some(),
+            "help": self.help,
+            "says": self.said.as_ref().map(|(_, said)| format!("{said:?}")),
+            "walls": lot.map(|l| l.walls.len()),
+            "selected": self.selected.map(|id| id.0),
+            "menu": menu.map(|(menu, _)| menu.choices.iter().map(|c| c.words.clone()).collect::<Vec<_>>()),
+            "notes": self.notes.iter().map(|n| n.words.clone()).collect::<Vec<_>>(),
+            "troubles": self.troubles.1.iter().map(|t| words::home_trouble(&self.sim, self.lot, t)).collect::<Vec<_>>(),
+            "people": people,
+            "objects": objects,
+            "zones": zones,
+            "tiles": self.tiles(),
+        })
+        .to_string()
+    }
+
+    /// Where the corners of the lot's grid are seen, row by row.
+    fn tiles(&self) -> serde_json::Value {
+        let size = self.sim.lot(self.lot).map_or((0, 0), |lot| lot.size);
+        let row = |y: i16| {
+            let corner = |x: i16| {
+                let at = self
+                    .camera
+                    .project(Vec3::new(f32::from(x), 0.0, f32::from(y)), self.frame);
+                let at = at.unwrap_or(Vec2::splat(-1.0));
+                json!([at.x.round(), at.y.round()])
+            };
+            (0..=size.0).map(corner).collect::<Vec<_>>()
+        };
+        json!((0..=size.1).map(row).collect::<Vec<_>>())
+    }
+
+    // ---- for pictures ----
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pose(&mut self, focus: Vec2, distance: f32, yaw: f32, pitch: f32) {
+        self.camera.set(focus, distance, yaw, pitch);
+    }
+
+    /// The pixel at which a point of the lot is seen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pixel(&self, at: Vec3) -> Option<Vec2> {
+        self.camera.project(at, self.frame)
+    }
+
+    /// Selects somebody by name.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn select_named(&mut self, name: &str) {
+        let found = self
+            .sim
+            .state
+            .people
+            .iter()
+            .find(|(_, p)| p.name.eq_ignore_ascii_case(name));
+        self.selected = found.map(|(&id, _)| id);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_bare(&mut self, bare: bool) {
+        self.bare = bare;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_walls(&mut self, walls: Walls) {
+        self.walls = walls;
+    }
+}
+
+fn note(words: String, bad: bool) -> Note {
+    Note {
+        words,
+        bad,
+        left: 6.0,
+    }
+}

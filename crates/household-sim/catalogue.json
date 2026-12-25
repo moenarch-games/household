@@ -1,0 +1,89 @@
+{
+  "schema": "household-catalogue-v1",
+  "wall_price": 20,
+  "paints": [
+    {"key": "lime", "name": "Limewash", "price": 2, "colour": [236, 228, 211]},
+    {"key": "clay", "name": "Clay pink", "price": 4, "colour": [217, 168, 143]},
+    {"key": "sage", "name": "Sage", "price": 4, "colour": [163, 178, 146]},
+    {"key": "ochre", "name": "Ochre", "price": 4, "colour": [221, 178, 104]},
+    {"key": "dusk", "name": "Dusk blue", "price": 4, "colour": [122, 145, 168]},
+    {"key": "plum", "name": "Plum", "price": 5, "colour": [138, 96, 112]},
+    {"key": "tile-white", "name": "White tiles", "price": 7, "colour": [232, 236, 234]},
+    {"key": "render", "name": "Outside render", "price": 3, "colour": [226, 204, 170]}
+  ],
+  "floors": [
+    {"key": "oak", "name": "Oak boards", "price": 12, "colour": [178, 132, 86], "model": "floor.boards"},
+    {"key": "walnut", "name": "Walnut boards", "price": 16, "colour": [112, 77, 53], "model": "floor.boards"},
+    {"key": "tile-cream", "name": "Cream tiles", "price": 14, "colour": [222, 212, 192], "model": "floor.tiles"},
+    {"key": "tile-teal", "name": "Teal tiles", "price": 16, "colour": [92, 142, 140], "model": "floor.tiles"},
+    {"key": "carpet", "name": "Wool carpet", "price": 11, "colour": [168, 152, 138], "model": "floor.carpet"},
+    {"key": "paving", "name": "Paving", "price": 8, "colour": [168, 160, 148], "model": "floor.paving"}
+  ],
+  "kinds": [
+    {"key": "fridge", "name": "Fridge", "blurb": "Keeps what there is to eat. Groceries are paid for as they are used.", "group": "Kitchen", "price": 420, "offers": [
+      {"service": "cold-store", "doing": "getting something from the fridge", "movement": "reach", "minutes": [2, 3]}
+    ]},
+    {"key": "stove", "name": "Stove", "blurb": "Four rings and an oven. Without one nobody gets a warm meal.", "group": "Kitchen", "price": 460, "offers": [
+      {"service": "hob", "doing": "cooking", "movement": "stir", "minutes": [16, 24], "noise": true, "skill": "cooking", "prop": "pot", "gives": {"ease": -4}}
+    ]},
+    {"key": "counter", "name": "Worktop", "blurb": "Room to chop and to put things down.", "group": "Kitchen", "price": 180, "offers": [
+      {"service": "worktop", "doing": "chopping", "movement": "chop", "minutes": [7, 12], "skill": "cooking", "gives": {"ease": -4}}
+    ]},
+    {"key": "sink", "name": "Kitchen sink", "blurb": "For the dishes.", "group": "Kitchen", "price": 260, "offers": [
+      {"service": "wash-up", "doing": "washing up", "movement": "rinse", "minutes": [5, 9], "gives": {"fun": -8, "wash": 10}}
+    ]},
+    {"key": "table", "name": "Dining table", "blurb": "Seats four, and holds a pot in the middle.", "group": "Kitchen", "price": 240, "charm": 1, "offers": [
+      {"service": "table", "doing": "laying the table", "movement": "reach", "from": "seat", "minutes": [1, 2]}
+    ]},
+    {"key": "table.small", "name": "Small table", "blurb": "Round, for two or a tight four.", "group": "Kitchen", "price": 140, "offers": [
+      {"service": "table", "doing": "laying the table", "movement": "reach", "from": "seat", "minutes": [1, 2]}
+    ]},
+    {"key": "chair", "name": "Chair", "blurb": "Pull it up to a table to eat properly.", "group": "Kitchen", "price": 60, "offers": [
+      {"verb": "Sit down", "service": "seat", "doing": "sitting down for a while", "movement": "sit", "minutes": [10, 40], "until": "ease", "quality": 55, "gives": {"ease": 60}}
+    ]},
+    {"key": "sofa", "name": "Sofa", "blurb": "Two sit on it well, one lies on it well enough.", "group": "Living", "price": 520, "charm": 2, "offers": [
+      {"verb": "Sit down", "service": "seat", "doing": "resting on the sofa", "places": ["left", "right"], "movement": "sit", "minutes": [10, 60], "until": "ease", "quality": 95, "gives": {"ease": 110}},
+      {"verb": "Take a nap", "service": "bed", "doing": "napping", "places": ["along"], "movement": "sleep", "minutes": [30, 300], "until": "sleep", "quality": 60, "asleep": true, "gives": {"sleep": 7, "ease": 12}}
+    ]},
+    {"key": "armchair", "name": "Armchair", "blurb": "Deep, soft and hard to leave.", "group": "Living", "price": 280, "charm": 1, "offers": [
+      {"verb": "Sit down", "service": "seat", "doing": "resting in the armchair", "movement": "sit", "minutes": [10, 60], "until": "ease", "quality": 100, "gives": {"ease": 120}}
+    ]},
+    {"key": "coffee-table", "name": "Low table", "blurb": "Where cups and plates end up.", "group": "Living", "price": 90, "charm": 1},
+    {"key": "bed.single", "name": "Single bed", "blurb": "Narrow, but one's own.", "group": "Bedroom", "price": 320, "offers": [
+      {"verb": "Sleep", "service": "bed", "doing": "sleeping", "movement": "sleep", "minutes": [30, 600], "until": "sleep", "quality": 85, "asleep": true, "gives": {"sleep": 9, "ease": 25}}
+    ]},
+    {"key": "bed.double", "name": "Double bed", "blurb": "Wide, with a good mattress. Sleeps two.", "group": "Bedroom", "price": 680, "charm": 2, "offers": [
+      {"verb": "Sleep", "service": "bed", "doing": "sleeping", "movement": "sleep", "minutes": [30, 600], "until": "sleep", "quality": 100, "asleep": true, "gives": {"sleep": 10, "ease": 30}}
+    ]},
+    {"key": "shower", "name": "Shower", "blurb": "Hot water behind a curtain. Wants a room with a door.", "group": "Bathroom", "price": 440, "offers": [
+      {"verb": "Take a shower", "service": "wash", "doing": "having a shower", "movement": "shower", "minutes": [10, 22], "until": "wash", "private": true, "gives": {"wash": 340, "ease": 20}}
+    ]},
+    {"key": "toilet", "name": "Toilet", "blurb": "Wants a room with a door.", "group": "Bathroom", "price": 220, "offers": [
+      {"verb": "Use it", "service": "toilet", "doing": "on the toilet", "movement": "sit", "minutes": [4, 9], "until": "toilet", "private": true, "gives": {"toilet": 900}}
+    ]},
+    {"key": "basin", "name": "Washbasin", "blurb": "For hands, face and teeth.", "group": "Bathroom", "price": 160, "offers": [
+      {"verb": "Freshen up", "service": "wash", "doing": "freshening up", "movement": "rinse", "minutes": [4, 7], "quality": 40, "gives": {"wash": 170}}
+    ]},
+    {"key": "bookshelf", "name": "Bookshelf", "blurb": "Read in any seat; better in a good one.", "group": "Living", "price": 240, "charm": 2, "offers": [
+      {"verb": "Read a book", "service": "books", "doing": "reading", "from": "seat", "movement": "sit-read", "minutes": [30, 100], "until": "fun", "quality": 80, "prop": "book", "gives": {"fun": 34, "ease": 30}}
+    ]},
+    {"key": "television", "name": "Television", "blurb": "Best from a seat that looks at it.", "group": "Living", "price": 390, "offers": [
+      {"verb": "Watch something", "service": "show", "doing": "watching television", "from": "facing", "movement": "sit-watch", "minutes": [30, 120], "until": "fun", "quality": 85, "noise": true, "gives": {"fun": 38, "ease": 25, "company": 12}}
+    ]},
+    {"key": "easel", "name": "Easel", "blurb": "Finished pictures are sold; the good ones for more.", "group": "Living", "price": 210, "charm": 1, "offers": [
+      {"verb": "Paint a picture", "doing": "painting", "movement": "paint", "minutes": [60, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 70], "gives": {"fun": 36, "ease": -5}}
+    ]},
+    {"key": "plant", "name": "Rubber plant", "blurb": "Asks for little and looks well.", "group": "Living", "price": 45, "charm": 3, "offers": [
+      {"verb": "Water it", "doing": "watering the plant", "movement": "water", "minutes": [4, 6], "quality": 40, "prop": "can", "gives": {"fun": 30}}
+    ]},
+    {"key": "lamp.floor", "name": "Standard lamp", "blurb": "Comes on by itself when it is dark and somebody is up.", "group": "Lamps", "price": 70, "charm": 1},
+    {"key": "lamp.wall", "name": "Wall lamp", "blurb": "Takes no floor.", "group": "Lamps", "price": 55, "charm": 1},
+    {"key": "rug", "name": "Woven rug", "blurb": "Warm underfoot.", "group": "Decoration", "price": 110, "charm": 3},
+    {"key": "rug.picture", "name": "Rug with your picture", "blurb": "Woven from a picture of your own.", "group": "Your own", "price": 140, "charm": 3, "picture": true},
+    {"key": "picture", "name": "Your picture, framed", "blurb": "Hang a picture of your own on a wall.", "group": "Your own", "price": 60, "charm": 4, "picture": true},
+    {"key": "door", "name": "Inner door", "blurb": "Closes a room off.", "group": "Openings", "price": 90},
+    {"key": "door.front", "name": "Front door", "blurb": "Glazed at the top.", "group": "Openings", "price": 160},
+    {"key": "window", "name": "Window", "blurb": "Lets the sun in.", "group": "Openings", "price": 110},
+    {"key": "window.tall", "name": "Tall window", "blurb": "Almost to the floor.", "group": "Openings", "price": 170}
+  ]
+}

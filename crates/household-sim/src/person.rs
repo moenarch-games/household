@@ -1,0 +1,364 @@
+//! Somebody: what they need, what they are like, how they feel and whom they like.
+
+use crate::catalogue::{Key, Need, Prop, Service, Skill};
+use crate::grid::{Spot, Turn};
+use crate::home::{HouseholdId, LotId, ids, pairs};
+use crate::task::Task;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+ids!(PersonId);
+
+/// Game seconds that pass in a step.
+pub const SECONDS: u64 = 6;
+pub const MINUTE: u64 = 60 / SECONDS;
+pub const HOUR: u64 = 60 * MINUTE;
+pub const DAY: u64 = 24 * HOUR;
+
+/// One percent of a need: a percent an hour is ten of these a step.
+pub const PERCENT: i32 = 6000;
+/// A need that is fully met.
+pub const FULL: i32 = 100 * PERCENT;
+/// What a percent an hour makes in a step.
+pub const PER_STEP: i32 = PERCENT / HOUR as i32;
+
+/// Below this (percent) a need troubles somebody, and below that they drop what they are doing.
+pub const LOW: i32 = 30;
+pub const DIRE: i32 = 12;
+
+/// How the needs stand, each from 0 to [`FULL`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Needs([i32; 7]);
+
+impl Default for Needs {
+    fn default() -> Self {
+        Self([FULL * 7 / 10; 7])
+    }
+}
+
+impl Needs {
+    /// In percent.
+    #[must_use]
+    pub fn of(&self, need: Need) -> i32 {
+        self.0[need as usize] / PERCENT
+    }
+
+    pub(crate) fn raw(&self, need: Need) -> i32 {
+        self.0[need as usize]
+    }
+
+    /// Changes one by thousandths of a percent and the like: see [`PER_STEP`].
+    pub fn add(&mut self, need: Need, by: i32) {
+        let need = &mut self.0[need as usize];
+        *need = (*need + by).clamp(0, FULL);
+    }
+
+    pub fn set(&mut self, need: Need, percent: i32) {
+        self.0[need as usize] = (percent * PERCENT).clamp(0, FULL);
+    }
+
+    /// The one that is worst, and how it stands.
+    #[must_use]
+    pub fn worst(&self) -> (Need, i32) {
+        let all = Need::ALL.map(|need| (need, self.of(need)));
+        all.into_iter()
+            .min_by_key(|&(_, percent)| percent)
+            .unwrap_or((Need::Food, 100))
+    }
+}
+
+/// What somebody is like. It changes what they need and what they choose, never what they can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trait {
+    Sociable,
+    Reserved,
+    Tidy,
+    Careless,
+    Bookish,
+    Gourmand,
+    EarlyRiser,
+    NightOwl,
+    Creative,
+    Restless,
+}
+
+impl Trait {
+    pub const ALL: [Self; 10] = [
+        Self::Sociable,
+        Self::Reserved,
+        Self::Tidy,
+        Self::Careless,
+        Self::Bookish,
+        Self::Gourmand,
+        Self::EarlyRiser,
+        Self::NightOwl,
+        Self::Creative,
+        Self::Restless,
+    ];
+
+    #[must_use]
+    pub const fn opposite(self) -> Option<Self> {
+        Some(match self {
+            Self::Sociable => Self::Reserved,
+            Self::Reserved => Self::Sociable,
+            Self::Tidy => Self::Careless,
+            Self::Careless => Self::Tidy,
+            Self::EarlyRiser => Self::NightOwl,
+            Self::NightOwl => Self::EarlyRiser,
+            _ => return None,
+        })
+    }
+
+    /// How fast a need runs down for them, in percent of the usual.
+    #[must_use]
+    pub const fn wears(self, need: Need) -> i32 {
+        match (self, need) {
+            (Self::Sociable, Need::Company) => 140,
+            (Self::Reserved, Need::Company) => 55,
+            (Self::Gourmand, Need::Food) => 115,
+            (Self::Tidy, Need::Wash) => 120,
+            (Self::Careless, Need::Wash) => 85,
+            (Self::Restless, Need::Fun) => 135,
+            _ => 100,
+        }
+    }
+}
+
+/// What a person has been through that they still feel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Moment {
+    GoodTalk,
+    BadTalk,
+    GoodMeal,
+    PlainMeal,
+    AteStanding,
+    SleptWell,
+    SleptBadly,
+    SleptOnFloor,
+    Woken,
+    Watched,
+    Accident,
+    NiceRoom,
+    Mess,
+    Paid,
+    MissedWork,
+    Sold,
+    Alone,
+}
+
+impl Moment {
+    /// What it does to the mood, and for how many hours.
+    #[must_use]
+    pub const fn weight(self) -> (i32, u64) {
+        match self {
+            Self::GoodTalk => (6, 8),
+            Self::BadTalk => (-8, 10),
+            Self::GoodMeal => (7, 8),
+            Self::PlainMeal => (-2, 5),
+            Self::AteStanding => (-4, 5),
+            Self::SleptWell => (6, 12),
+            Self::SleptBadly => (-6, 12),
+            Self::SleptOnFloor => (-14, 14),
+            Self::Woken => (-7, 8),
+            Self::Watched => (-8, 6),
+            Self::Accident => (-18, 12),
+            Self::NiceRoom => (5, 2),
+            Self::Mess => (-6, 2),
+            Self::Paid => (5, 6),
+            Self::MissedWork => (-6, 12),
+            Self::Sold => (7, 8),
+            Self::Alone => (-5, 6),
+        }
+    }
+}
+
+/// A moment, whom it was with, and until which step it is felt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Felt {
+    pub what: Moment,
+    pub with: Option<PersonId>,
+    pub until: u64,
+}
+
+/// What somebody makes of somebody else.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Feeling {
+    /// From -100 to 100.
+    pub liking: i16,
+    /// How well they know them, from 0 to 100.
+    pub known: i16,
+}
+
+/// A place of work outside the lot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    pub title: String,
+    /// Which days of the week, Monday first.
+    pub days: [bool; 7],
+    /// From when to when, in minutes of the day.
+    pub from: u16,
+    pub to: u16,
+    /// For an hour.
+    pub pay: i32,
+}
+
+/// How somebody looks. The simulation only keeps it: names of pieces in the kit and colours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// The body's name in the kit.
+    pub body: Key,
+    /// What they wear, their hair included, each with its colour (sRGB).
+    pub wears: Vec<(Key, [u8; 3])>,
+    pub skin: [u8; 3],
+}
+
+/// Where somebody is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Whereabouts {
+    /// On a lot, on foot at this spot; also while sitting on something beside it.
+    Lot(LotId),
+    /// At work until this step, then back at the lot.
+    Work { home: LotId, until: u64 },
+}
+
+/// See the module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    pub household: HouseholdId,
+    pub look: Look,
+    pub traits: Vec<Trait>,
+    pub needs: Needs,
+    #[serde(with = "pairs")]
+    pub feelings: BTreeMap<PersonId, Feeling>,
+    pub felt: Vec<Felt>,
+    /// How practised they are, from 0 to 100.
+    #[serde(with = "pairs")]
+    pub skills: BTreeMap<Skill, i16>,
+    pub job: Option<Job>,
+    pub at: Whereabouts,
+    pub spot: Spot,
+    /// Which way they look, in thousandths.
+    pub facing: (i32, i32),
+    /// What they do now, first, and what they will do after it.
+    pub queue: Vec<Task>,
+    pub next_task: u32,
+    pub hands: Option<Prop>,
+    /// Who is talking to them.
+    pub heeds: Option<PersonId>,
+    /// What they gave up lately and will not try again before a step.
+    pub shuns: Vec<(Shun, u64)>,
+    /// The step they last looked for something to do.
+    pub thought: u64,
+    /// The last day (by number) they went to work or missed it.
+    pub worked: Option<u64>,
+}
+
+/// Something to leave alone for a while.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shun {
+    Object(crate::home::ObjectId),
+    Person(PersonId),
+    Thing(crate::home::ThingId),
+    Service(Service),
+}
+
+impl Person {
+    #[must_use]
+    pub fn new(name: &str, household: HouseholdId, look: Look, traits: Vec<Trait>) -> Self {
+        Self {
+            name: name.to_owned(),
+            household,
+            look,
+            traits,
+            needs: Needs::default(),
+            feelings: BTreeMap::new(),
+            felt: Vec::new(),
+            skills: BTreeMap::new(),
+            job: None,
+            at: Whereabouts::Lot(LotId(0)),
+            spot: Spot::default(),
+            facing: (0, 1000),
+            queue: Vec::new(),
+            next_task: 1,
+            hands: None,
+            heeds: None,
+            shuns: Vec::new(),
+            thought: 0,
+            worked: None,
+        }
+    }
+
+    #[must_use]
+    pub fn is(&self, one: Trait) -> bool {
+        self.traits.contains(&one)
+    }
+
+    /// The lot they are on, unless they are out.
+    #[must_use]
+    pub fn lot(&self) -> Option<LotId> {
+        match self.at {
+            Whereabouts::Lot(lot) => Some(lot),
+            Whereabouts::Work { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub fn skill(&self, skill: Skill) -> i32 {
+        i32::from(self.skills.get(&skill).copied().unwrap_or(0))
+    }
+
+    #[must_use]
+    pub fn liking(&self, other: PersonId) -> i32 {
+        self.feelings.get(&other).map_or(0, |f| i32::from(f.liking))
+    }
+
+    pub fn like(&mut self, other: PersonId, by: i32, known: i32) {
+        let feeling = self.feelings.entry(other).or_default();
+        feeling.liking = (i32::from(feeling.liking) + by).clamp(-100, 100) as i16;
+        feeling.known = (i32::from(feeling.known) + known).clamp(0, 100) as i16;
+    }
+
+    /// Something happened that they will feel for some hours; the same again only lasts longer.
+    pub fn feel(&mut self, what: Moment, with: Option<PersonId>, now: u64) {
+        self.felt.retain(|f| f.what != what);
+        let (_, hours) = what.weight();
+        self.felt.push(Felt {
+            what,
+            with,
+            until: now + hours * HOUR,
+        });
+    }
+
+    /// How they are, from 0 to 100: how their needs stand, the worst counting most, and what they
+    /// have been through.
+    #[must_use]
+    pub fn mood(&self) -> i32 {
+        let all = Need::ALL.map(|need| self.needs.of(need));
+        let average = all.iter().sum::<i32>() / all.len() as i32;
+        let (_, worst) = self.needs.worst();
+        let felt: i32 = self.felt.iter().map(|f| f.what.weight().0).sum();
+        let felt = felt.clamp(-30, 16);
+        // Somebody whose needs are met decently is content, not blissful.
+        ((average * 3 + worst * 2) / 5 + felt).clamp(0, 100)
+    }
+
+    pub fn face(&mut self, turn: Turn) {
+        let (x, y) = turn.ahead();
+        self.facing = (x * 1000, y * 1000);
+    }
+
+    #[must_use]
+    pub fn shuns(&self, what: Shun, now: u64) -> bool {
+        self.shuns
+            .iter()
+            .any(|&(s, until)| s == what && until > now)
+    }
+
+    pub fn shun(&mut self, what: Shun, until: u64) {
+        self.shuns.retain(|&(s, _)| s != what);
+        self.shuns.push((what, until));
+    }
+}

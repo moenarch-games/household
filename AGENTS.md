@@ -1,0 +1,39 @@
+# Household
+
+A life simulation for desktop and browser. The README has how to play and the commands.
+
+## Boundaries
+
+- `household-sim` owns the game. It draws nothing, reads no input and no clock, and computes in whole numbers (millimetres; `clippy::float_arithmetic` is denied, but for the reader of a kit's metres in `catalogue`).
+- `World` is the state of a game. `World::apply(player, command)` is the only way to change it from outside, `World::tick` the only way time passes. Rights are checked in `apply`, never in the client.
+- `State` is what is saved, sent and hashed; `Plan` (rooms, ways) and events are derived and never are. Raise `save::VERSION` when `State` changes, and refuse or migrate the older version.
+- `Catalogue::read` is the only way furniture gets in: a shape (`assets/household-kit.shapes.json`) and a use (`catalogue.json`), checked against `limits`. No other code names a particular piece. A person looks for a `Service`, not for a kind. `docs/player-made-things.md` has the format.
+- `choose` picks what somebody does by themselves, `errand` splits a task into what is done where, `live` carries it out step by step and runs the needs down, `plan` answers what is a room and how to get anywhere, `survey` says what is wrong with a home, `watch` counts what people do over days.
+- physics-engine is not used: a house is a grid that is judged at once and alike everywhere (the reason is in `plan.rs`).
+- `household-client` draws `World` and turns input into commands; it decides no rule. `game` is the game as the player holds it, `hud` the panels, `words` what they say, `stage` what stands on the lot, `figure` the people, `light` the hour, `picture` the player's pictures, `files` and `store` homes as files and between visits, `app` the window, `offscreen` pictures without one.
+- `release` reads the models from asset-tooling's household kit by their names. `assets/household-kit.pin.json` pins the build and `scripts/fetch-kit.sh` puts it in `target/`; without a pin, or for a missing model, plain shapes stand in. Blender sources belong to asset-tooling, whose copy of the shapes file has to stay the same as the one here.
+- The browser draws with WebGPU, or mirrors the render world into render-engine's WebGL 2 lane (`gpu/webgl.rs`, `web/webgl.js`). `scripts/fetch-webgl.sh` pins that lane to the revision of render-engine in `Cargo.toml`; raise both together.
+- Reusable rendering, audio, input and settings belong in their own repositories, pinned by commit in `Cargo.toml`. Report what they lack there; keep a workaround here small and name its issue.
+- Assume neither one player nor one lot nor one screen: `docs/server.md` says what a server will need.
+- `docs/decisions/atlas.md` separates the owner's decisions from open questions. Do not record your own choice as decided.
+
+## Decency
+
+Everyday adults. Washing and the toilet are discreet, nothing is sexual, nobody comes to harm for amusement. Take no name, word, marker, layout, character or design from another life simulation.
+
+## Checks
+
+Before a push, run here:
+
+- `cargo fmt --all -- --check`
+- `cargo clippy` and `cargo test --release --locked` for what changed: `-p household-sim` or `-p household-client`
+
+CI (`Validate`) runs these on every pull request. Run one here only to reproduce a failure:
+
+- `rust`: Clippy natively and for wasm32, all tests (the unattended weeks among them), the native build, and `scripts/cross-build-hashes.sh`: the same weeks on native and wasm32
+- `page`: `scripts/build-web.sh`, then `node scripts/check-web.mjs OUT`: somebody is told to do something, a wall is built, furniture and a picture placed, the home kept and opened again. It reaches WebGL 2 only. Its pictures are the run's artifact `web-check`; look at them after a change to the page
+
+Tools for looking at a result:
+
+- `cargo run --release -p household-sim --example days` after a change to needs, choices or furniture: a week in a dozen homes, with how people spent it and what they gave up
+- `cargo run --release -p household-client -- --screenshot FILE --at DAY:HOUR:MINUTE` after a change to what is drawn, and look at the picture. `WGPU_FORCE_FALLBACK_ADAPTER=1` draws on the CPU, `HOUSEHOLD_KIT` names another build of the kit. `offscreen.rs` lists the other options

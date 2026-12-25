@@ -8,7 +8,7 @@ use household_sim::person::{HOUR, MINUTE, PersonId};
 use household_sim::picture::{Album, PictureId, PictureMeta};
 use household_sim::save::Home;
 use household_sim::task::{Activity, Why};
-use household_sim::{Catalogue, Command, PlayerId, Refusal, Speed, Trouble, World, starter};
+use household_sim::{Catalogue, Command, Event, PlayerId, Refusal, Speed, Trouble, World, starter};
 
 const ME: PlayerId = PlayerId(1);
 
@@ -392,9 +392,15 @@ fn a_home_moves_into_another_world() {
         world.lot(lot).unwrap().objects.len()
     );
     assert_eq!(world.troubles(theirs), []);
+    world.take_events();
+    let mut missed = Vec::new();
     for _ in 0..DAY {
         world.step();
+        missed.extend(world.take_events().into_iter().filter(|event| {
+            matches!(event, Event::MissedWork(id) if world.person(*id).is_some_and(|p| p.household == second))
+        }));
     }
+    assert_eq!(missed, [], "they moved in after work had begun");
     let known = world.members(second).flat_map(|(_, p)| p.feelings.keys());
     assert!(
         known

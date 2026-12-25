@@ -447,7 +447,7 @@ impl Game {
             .households
             .get(&household)
             .map_or(String::new(), |h| h.name.clone());
-        self.note(format!("{name} have moved in"), false);
+        self.note(format!("{name} has moved in next door"), false);
         if returned > 0 {
             self.note(
                 format!("{returned} pieces did not fit; their price was given back"),

@@ -105,10 +105,10 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
                 return "something that is gone".into();
             };
             let verb = offer.verb.as_deref().unwrap_or(&offer.doing);
-            if verb == "Use it" {
-                format!("use the {}", kind.name.to_lowercase())
-            } else {
-                lower(verb)
+            // Away from the thing, "it" would say nothing.
+            match verb.strip_suffix(" it") {
+                Some(verb) => format!("{} the {}", lower(verb), kind.name.to_lowercase()),
+                None => lower(verb),
             }
         }
         Activity::Cook { .. } => "cook for everybody".into(),

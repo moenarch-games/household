@@ -383,6 +383,11 @@ impl World {
             {
                 person.spot = cell.middle();
             }
+            // The day is another one here, and nobody has missed what began before they came.
+            person.worked = None;
+            if self.due_at_work(&person).is_some_and(|left| left < 0) {
+                person.worked = Some(self.day());
+            }
             self.state.people.insert(id, person);
         }
         (household, lot)
@@ -457,7 +462,6 @@ impl Home {
             // They arrive with nothing begun, and remember only who comes along.
             (person.queue, person.hands, person.heeds) = (Vec::new(), None, None);
             (person.shuns, person.felt, person.thought) = (Vec::new(), Vec::new(), 0);
-            person.worked = None;
             person.feelings.retain(|id, _| here.contains(id));
         }
         lot.things

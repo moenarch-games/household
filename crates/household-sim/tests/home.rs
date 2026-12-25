@@ -70,10 +70,9 @@ fn somebody_does_what_they_are_told() {
             .first()
             .filter(|t| t.why == Why::Told)
             .and_then(|t| t.acting())
+            && seen.last() != Some(&errand.movement)
         {
-            if seen.last() != Some(&errand.movement) {
-                seen.push(errand.movement);
-            }
+            seen.push(errand.movement);
         }
     }
     use household_sim::catalogue::Movement::{Reach, SitRead};

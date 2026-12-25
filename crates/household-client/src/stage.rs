@@ -395,14 +395,11 @@ impl Stage {
                     layer.material = picture;
                 }
                 let mut shown = instance(layer, place);
-                if kind.is_flat() {
+                // A lamp would stand in its own light.
+                if kind.is_flat() || kind.shape.lamp.is_some() {
                     shown.shadow = ShadowCasting::NONE;
                 }
                 let lit = self.models.lit(layer.material);
-                if lit.is_some() {
-                    // A shade lets its lamp's light through.
-                    shown.shadow = ShadowCasting::NONE;
-                }
                 let drawn = Drawn::new(world, shown);
                 match lit {
                     Some(lit) => self.shining.push(Shining {

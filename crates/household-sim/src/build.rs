@@ -3,13 +3,12 @@
 
 use crate::catalogue::{Catalogue, Key, Kind, Stands};
 use crate::grid::{Cell, Edge, Tile, Turn};
-use crate::home::{At, HouseholdId, Lot, LotId, Object, ObjectId, Switch, Wall};
+use crate::home::{HouseholdId, Lot, LotId, Object, ObjectId, Switch, Wall};
 use crate::picture::PictureId;
 use crate::plan::Plan;
 use crate::survey::{Trouble, troubles};
 use crate::world::{Refusal, World};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// One change to a home.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +80,13 @@ impl World {
         what: &Build,
     ) -> Result<(), Refusal> {
         let (lot, price) = self.changed(household, id, what)?;
+        let made = match what {
+            Build::Sell { object } => self
+                .lot(id)
+                .and_then(|lot| lot.objects.get(object))
+                .is_some_and(|object| object.made.is_some()),
+            _ => false,
+        };
         let purse = self
             .state
             .households
@@ -96,6 +102,9 @@ impl World {
             Build::Move { object, .. } | Build::Sell { object } => Some(*object),
             _ => None,
         };
+        if made {
+            self.sell_made(household);
+        }
         if matches!(what, Build::Buy { .. }) {
             self.number();
         }
@@ -263,7 +272,7 @@ impl World {
                 picture,
             } => {
                 let kind = catalogue.kind_of(key).ok_or(Refusal::Unknown)?;
-                if kind.is_opening() {
+                if kind.is_opening() || kind.made {
                     return Err(Refusal::NotPossible);
                 }
                 if kind.picture {
@@ -280,6 +289,7 @@ impl World {
                     paid: kind.price,
                     switch: Switch::default(),
                     picture: picture.filter(|_| kind.picture),
+                    made: None,
                 };
                 fits(&lot, catalogue, &object, kind)?;
                 lot.objects.insert(ObjectId(self.state.next), object);
@@ -297,17 +307,13 @@ impl World {
                 lot.objects.insert(*id, object);
             }
             Build::Sell { object: id } => {
-                let falls: BTreeMap<_, _> = (lot.things.iter())
-                    .filter(|(_, t)| matches!(t.at, At::Slot { object, .. } if object == *id))
-                    .filter_map(|(&thing, t)| Some((thing, lot.thing_spot(catalogue, t)?)))
-                    .collect();
+                lot.drop_onto_floor(*id, catalogue);
                 let object = lot.objects.remove(id).ok_or(Refusal::Unknown)?;
-                for (thing, spot) in falls {
-                    if let Some(thing) = lot.things.get_mut(&thing) {
-                        thing.at = At::Floor(spot);
-                    }
-                }
-                price -= back(object.paid);
+                price -= if object.made.is_some() {
+                    self.fetches(household, object.paid)
+                } else {
+                    back(object.paid)
+                };
             }
         }
         Ok((lot, price))

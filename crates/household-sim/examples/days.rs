@@ -35,6 +35,13 @@ fn show(name: &str, report: &Report) {
         );
         println!("    needs (average/least/time low): {}", needs.join(", "));
         println!("    a day: {}", time.join(", "));
+        println!(
+            "    {}; {:?}; wants {}; got {}",
+            one.work,
+            one.skills,
+            one.wish,
+            one.met.join(", ")
+        );
     }
     let mut setbacks: Vec<_> = report.setbacks.iter().collect();
     setbacks.sort_by_key(|(_, n)| std::cmp::Reverse(**n));

@@ -45,7 +45,7 @@ pub struct Args {
 const USAGE: &str = "usage: household-client [--screenshot FILE [--at DAY:HOUR:MINUTE] [--until WORDS] \
     [--size WxH] [--look X,Y] [--distance M] [--turn DEGREES] [--pitch DEGREES] [--select NAME] \
     [--tell WORDS]... [--walls cut|up|down] [--file PICTURE|HOME]... [--hang X,Y] [--wall X,Y:X,Y] [--hold KIND:X,Y] \
-    [--click X,Y,Z] [--open help|files]... [--no-panels] [--write-home]]";
+    [--click X,Y,Z] [--open help|files|purse|life]... [--no-panels] [--write-home]]";
 
 fn list(text: &str) -> Option<Vec<f32>> {
     text.split(',').map(|part| part.parse().ok()).collect()
@@ -244,6 +244,8 @@ pub fn run(args: &Args) -> Result<(), String> {
         match panel.as_str() {
             "help" => game.pressed(Press::Help),
             "files" => game.pressed(Press::Files),
+            "purse" => game.pressed(Press::Purse),
+            "life" => game.pressed(Press::Life(true)),
             _ => return Err(USAGE.into()),
         }
     }

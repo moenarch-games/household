@@ -3,19 +3,22 @@
 
 use crate::catalogue::{Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Whence};
 use crate::grid::{Cell, Spot, Turn};
-use crate::home::{At, LotId, ObjectId, ThingId, ThingKind};
-use crate::person::{HOUR, MINUTE, Moment, Person, PersonId, Shun, Trait};
+use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
+use crate::person::{DAY, Deed, HOUR, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
 use crate::plan::Reach;
+use crate::purse::Fare;
 use crate::task::{Activity, Errand, Manner, Setback, Spotted, Step, Task, Why};
 use crate::world::{Event, World};
 
-/// What a meal costs for each who may eat from it, and something small.
-pub const PORTION: i32 = 4;
-pub const SNACK: i32 = 2;
+/// What something small costs.
+pub const SNACK: i32 = 3;
+/// Below this a household buys only plain food.
+const SHORT: i32 = 60;
 /// How long a cooked meal can be eaten.
 pub const KEEPS: u64 = 10 * HOUR;
-/// Steps of a round of a talk.
-const ROUND: u32 = 5 * MINUTE as u32;
+/// Minutes of a round of a talk, and its steps.
+const ROUND_MINUTES: i32 = 5;
+const ROUND: u32 = ROUND_MINUTES as u32 * MINUTE as u32;
 
 /// What comes next in a task.
 pub(crate) enum Next {
@@ -302,9 +305,6 @@ impl World {
             Activity::Cook { hob } => self.next_cook(id, person, home, &task, hob, &reach, &wait),
             Activity::Snack { store } => {
                 if task.stage == 0 {
-                    if self.money(person) < SNACK {
-                        return Next::Fail(Setback::NoMoney);
-                    }
                     return match self.serving(home, Service::ColdStore, store, &reach) {
                         Ok((object, offer, place, _)) => Next::Do(Errand {
                             at: Spotted::Place { object, place },
@@ -418,9 +418,43 @@ impl World {
         }
     }
 
-    fn money(&self, person: &Person) -> i32 {
-        let household = self.state.households.get(&person.household);
-        household.map_or(0, |h| h.money)
+    /// What is put on the table: with an empty purse only plain things.
+    #[must_use]
+    pub fn fare(&self, household: HouseholdId) -> Fare {
+        let home = self.state.households.get(&household);
+        home.map_or(Fare::Plain, |home| {
+            if home.money < SHORT {
+                Fare::Plain
+            } else {
+                home.fare
+            }
+        })
+    }
+
+    /// Those a cook counts in: everybody at home but whom they cannot stand.
+    fn eaters(&self, cook: &Person, home: LotId) -> i32 {
+        self.others(home)
+            .filter(|(id, p)| p.household == cook.household && cook.liking(*id) > SHUNNED)
+            .count() as i32
+            + 1
+    }
+
+    /// Whether everybody of the household sits in this room over a meal, one of them being taken
+    /// out of the world meanwhile.
+    fn is_everybody_eating(&self, person: &Person, home: LotId) -> bool {
+        let plan = self.plan(home);
+        let room = plan.room(person.spot);
+        let mut others = self.members(person.household).peekable();
+        others.peek().is_some()
+            && others.all(|(_, other)| {
+                other.lot() == Some(home)
+                    && plan.room(other.spot) == room
+                    && other.queue.first().is_some_and(|task| {
+                        matches!(task.what, Activity::Eat { .. })
+                            && task.stage == 1
+                            && task.acting().is_some()
+                    })
+            })
     }
 
     /// Whether somebody can be spoken to: not asleep, not on the way out, not behind a door.
@@ -585,9 +619,6 @@ impl World {
         };
         match task.stage {
             0 => {
-                if self.money(person) < PORTION {
-                    return Next::Fail(Setback::NoMoney);
-                }
                 // Before anything is taken out: is there a stove at all?
                 if let Err(because @ (Setback::Gone | Setback::NoWay)) =
                     self.serving(home, Service::Hob, hob, reach)
@@ -806,34 +837,30 @@ impl World {
         if !done.is_multiple_of(ROUND) {
             return false;
         }
-        let shared = person
-            .traits
-            .iter()
-            .filter(|t| other.traits.contains(t))
-            .count() as i32;
-        let against = person.traits.iter().filter_map(|t| t.opposite());
-        let against = against.filter(|t| other.traits.contains(t)).count() as i32;
+        if matches!(manner, Manner::Teach | Manner::Learn) {
+            return self.teach(id, person, with, manner == Manner::Teach, errand, done);
+        }
         let moods = (person.mood() + other.mood() - 110) / 4;
         let how = match manner {
-            Manner::Chat => 0,
             Manner::Joke => other.mood() / 2 - 30,
             Manner::Listen => 14,
             Manner::Quarrel => -45,
+            _ => 0,
         };
-        let odds = 62 + other.liking(id) / 4 + moods + 8 * shared - 9 * against + how;
+        let odds = 62 + other.liking(id) / 4 + moods + 8 * person.alike(other) + how;
         let well = self.state.chance.percent(odds.clamp(4, 95));
         let (up, down) = match manner {
-            Manner::Chat => (3, -4),
-            Manner::Joke => (5, -5),
-            Manner::Listen => (4, -2),
+            Manner::Joke => (3, -3),
+            Manner::Listen => (2, -1),
             // It can clear the air.
-            Manner::Quarrel => (7, -9),
+            Manner::Quarrel => (5, -6),
+            _ => (2, -2),
         };
         for (p, q) in [(&mut *person, with), (&mut *other, id)] {
-            let liking = p.liking(q);
             // The better one likes somebody, the less another good talk adds.
             let by = if well {
-                1 + up * (100 - liking.max(0)) / 110
+                let more = self.state.chance.percent(100 - p.liking(q).max(0));
+                if more { up } else { 0 }
             } else {
                 down
             };
@@ -862,11 +889,18 @@ impl World {
                 None
             };
             if let Some(what) = what {
-                person.feel(what, Some(with), step);
-                other.feel(what, Some(id), step);
+                let deed = if tally.0 > 0 {
+                    Deed::TalkedWell
+                } else {
+                    Deed::TalkedBadly
+                };
+                for (p, q) in [(&mut *person, with), (&mut *other, id)] {
+                    p.feel(what, Some(q), step);
+                    p.remember(q, 0, deed);
+                }
             }
             // Enough said for a while, and for longer after a quarrel.
-            let quiet = step + if tally.0 < 0 { 3 * HOUR } else { 70 * MINUTE };
+            let quiet = step + if tally.0 < 0 { 4 * HOUR } else { 2 * HOUR };
             person.shun(Shun::Person(with), quiet);
             other.shun(Shun::Person(id), quiet);
         }
@@ -875,6 +909,46 @@ impl World {
             with,
             well,
         });
+        over
+    }
+
+    /// A round of showing somebody something. It costs both the time, brings the one who learns
+    /// farther than practice alone, and is not forgotten.
+    fn teach(
+        &mut self,
+        id: PersonId,
+        person: &mut Person,
+        with: PersonId,
+        gives: bool,
+        errand: &Errand,
+        done: u32,
+    ) -> bool {
+        let Some(mut other) = self.state.people.remove(&with) else {
+            return true;
+        };
+        let ids = (id, with);
+        let ((teacher, a), (learner, b)) = if gives {
+            ((&mut *person, ids.0), (&mut other, ids.1))
+        } else {
+            ((&mut other, ids.1), (&mut *person, ids.0))
+        };
+        let lesson = self.lesson(teacher, learner);
+        let goes = teacher.would_help(b);
+        if let Some(skill) = lesson.filter(|_| goes) {
+            self.practise(b, learner, skill, 3 * ROUND_MINUTES);
+            self.practise(a, teacher, skill, ROUND_MINUTES / 2);
+        }
+        let over = lesson.is_none() || !goes || done >= errand.steps.1;
+        if over && done >= errand.steps.0 {
+            learner.remember(a, 3, Deed::Taught);
+            teacher.like(b, 1, 3);
+        }
+        if over {
+            let quiet = self.state.step + 3 * HOUR;
+            teacher.shun(Shun::Person(b), quiet);
+            learner.shun(Shun::Person(a), quiet);
+        }
+        self.state.people.insert(with, other);
         over
     }
 
@@ -904,6 +978,9 @@ impl World {
                     return;
                 }
                 if offer.asleep {
+                    if offer.quality >= 80 {
+                        person.bed = Some(object);
+                    }
                     let slept = person.needs.of(Need::Sleep);
                     let woken = person.felt.iter().any(|f| f.what == Moment::Woken);
                     if slept > 80 && !woken && offer.quality >= 80 {
@@ -912,18 +989,12 @@ impl World {
                         person.feel(Moment::SleptBadly, None, step);
                     }
                 }
+                let minutes = errand.steps.0 / MINUTE as u32;
                 if let Some(skill) = offer.skill {
-                    self.practise(person, skill, 2);
+                    self.practise(id, person, skill, minutes as i32);
                 }
-                if let Some((low, high)) = offer.earns {
-                    let skill = offer.skill.map_or(0, |skill| person.skill(skill));
-                    let most = low + (high - low) * (skill + person.mood() / 3).min(100) / 100;
-                    let amount = self.state.chance.between(low, most.max(low));
-                    if let Some(household) = self.state.households.get_mut(&person.household) {
-                        household.money += amount;
-                    }
-                    person.feel(Moment::Sold, None, step);
-                    self.tell(Event::Sold { person: id, amount });
+                if let Some(earns) = offer.earns {
+                    self.finish_piece(id, person, home, &offer, earns);
                 }
                 // Enough of that for now.
                 if offer
@@ -937,34 +1008,35 @@ impl World {
             (Activity::Cook { .. }, 1) => person.hands = Some(Prop::Groceries),
             (Activity::Cook { .. }, 2) => {
                 person.hands = Some(Prop::Groceries);
-                self.practise(person, Skill::Cooking, 1);
+                self.practise(id, person, Skill::Cooking, 15);
             }
             (Activity::Cook { .. }, 3) => {
-                let eaters = self
-                    .others(home)
-                    .filter(|(_, p)| p.household == person.household)
-                    .count() as i32
-                    + 1;
-                let portions = eaters.min(self.money(person) / PORTION).max(1);
-                self.spend(person.household, portions * PORTION);
+                let fare = self.fare(person.household);
+                let portions = self.eaters(person, home).max(1);
+                self.buy_food(person.household, portions * fare.portion());
                 let skill = person.skill(Skill::Cooking);
                 let hob = errand
                     .offer
                     .and_then(|offer| Some(self.offer(home, Some(offer))?.1.quality));
                 let luck = self.state.chance.between(-12, 12);
-                let quality =
-                    48 + skill / 2 + hob.unwrap_or(100) / 10 + i32::from(task.tally.0) + luck;
+                let quality = 26
+                    + skill * 6 / 10
+                    + hob.unwrap_or(100) / 10
+                    + i32::from(task.tally.0)
+                    + fare.better()
+                    + luck;
                 let kind = ThingKind::Meal {
                     portions: portions as u8,
                     quality: quality.clamp(5, 100) as i16,
                     since: step,
+                    by: Some(id),
                 };
                 let pot = self.make(home, kind, At::Hands(id));
                 if let Some(task) = person.queue.first_mut() {
                     task.thing = Some(pot);
                 }
                 person.hands = Some(Prop::Pot);
-                self.practise(person, Skill::Cooking, 2);
+                self.practise(id, person, Skill::Cooking, 30);
             }
             (Activity::Cook { .. }, 4) => {
                 person.hands = None;
@@ -994,7 +1066,7 @@ impl World {
                 }
             }
             (Activity::Snack { .. }, 1) => {
-                self.spend(person.household, SNACK);
+                self.buy_food(person.household, SNACK);
                 person.hands = Some(Prop::Snack);
             }
             (Activity::Eat { meal }, 1) => {
@@ -1005,17 +1077,24 @@ impl World {
                     .get_mut(&home)
                     .and_then(|lot| lot.things.get_mut(&meal))
                     && let ThingKind::Meal {
-                        portions, quality, ..
+                        portions,
+                        quality,
+                        by,
+                        ..
                     } = &mut pot.kind
                 {
-                    served = Some(*quality);
+                    served = Some((*quality, *by));
                     *portions = portions.saturating_sub(1);
                     if *portions == 0 {
-                        pot.kind = ThingKind::Dirty { pieces: 1 };
+                        pot.kind = ThingKind::Dirty {
+                            pieces: 1,
+                            by: None,
+                        };
                     }
                 }
-                if let Some(quality) = served {
-                    let plate = self.make(home, ThingKind::Helping { quality }, At::Hands(id));
+                if let Some((quality, by)) = served {
+                    let plate = ThingKind::Helping { quality, by };
+                    let plate = self.make(home, plate, At::Hands(id));
                     person.hands = Some(Prop::Plate);
                     if let Some(task) = person.queue.first_mut() {
                         task.thing = Some(plate);
@@ -1024,7 +1103,7 @@ impl World {
             }
             (Activity::Eat { .. }, 2) => {
                 let Some(plate) = task.thing else { return };
-                let mut quality = 50;
+                let (mut quality, mut cook) = (50, None);
                 let mut held = false;
                 if let Some(thing) = self
                     .state
@@ -1032,10 +1111,13 @@ impl World {
                     .get_mut(&home)
                     .and_then(|lot| lot.things.get_mut(&plate))
                 {
-                    if let ThingKind::Helping { quality: q } = thing.kind {
-                        quality = q;
+                    if let ThingKind::Helping { quality: q, by } = thing.kind {
+                        (quality, cook) = (q, by);
                     }
-                    thing.kind = ThingKind::Dirty { pieces: 1 };
+                    thing.kind = ThingKind::Dirty {
+                        pieces: 1,
+                        by: Some(id),
+                    };
                     held = matches!(thing.at, At::Hands(_));
                 }
                 if held {
@@ -1048,6 +1130,17 @@ impl World {
                     person.feel(Moment::GoodMeal, None, step);
                 } else if quality < 45 {
                     person.feel(Moment::PlainMeal, None, step);
+                }
+                if let Some(cook) = cook.filter(|&cook| cook != id) {
+                    match quality {
+                        78.. => person.remember(cook, 2, Deed::CookedWell),
+                        58..78 => person.remember(cook, 1, Deed::CookedWell),
+                        38..58 => {}
+                        _ => person.remember(cook, -1, Deed::CookedBadly),
+                    }
+                }
+                if self.is_everybody_eating(person, home) {
+                    self.dine(person.household, person, quality);
                 }
                 let tidy = if person.is(Trait::Tidy) {
                     95
@@ -1080,14 +1173,27 @@ impl World {
                     .filter(|t| **t == thing || reach(t))
                     .copied()
                     .collect();
+                let mut left: Vec<PersonId> = Vec::new();
                 if let Some(lot) = self.state.lots.get_mut(&home) {
                     for one in &all {
                         if let Some(t) = lot.things.get_mut(one) {
+                            if let ThingKind::Dirty { by: Some(by), .. } = t.kind {
+                                left.push(by);
+                            }
                             t.at = At::Hands(id);
                         }
                     }
                 }
                 person.hands = Some(Prop::Dirty);
+                left.sort();
+                left.dedup();
+                // Clearing up after others is remembered, unless one does not see the dirt.
+                let minds = if person.is(Trait::Tidy) { 2 } else { 1 };
+                for by in left.into_iter().filter(|&by| by != id) {
+                    if !person.is(Trait::Careless) {
+                        person.remember(by, -minds, Deed::LeftDishes);
+                    }
+                }
             }
             (Activity::Clear { .. }, 2) => {
                 let done = self.carried(home, id);
@@ -1129,18 +1235,143 @@ impl World {
         best.map(|(_, at)| at)
     }
 
-    fn practise(&mut self, person: &mut Person, skill: Skill, by: i16) {
-        let gain = if person.is(Trait::Creative) && skill == Skill::Painting
-            || person.is(Trait::Gourmand) && skill == Skill::Cooking
-        {
-            by + 1
-        } else {
-            by
+    /// A finished picture is hung on the nearest wall with room for it, or sold.
+    fn finish_piece(
+        &mut self,
+        id: PersonId,
+        person: &mut Person,
+        home: LotId,
+        offer: &Offer,
+        (low, high): (i32, i32),
+    ) {
+        let step = self.state.step;
+        let skill = offer.skill.map_or(0, |skill| person.skill(skill));
+        let luck = self.state.chance.between(-9, 9);
+        let quality = (12 + skill * 7 / 10 + person.mood() / 5 + luck).clamp(5, 100);
+        let price = low + (high - low) * quality / 100;
+        if offer.keeps {
+            let made = Made {
+                by: id,
+                name: person.name.clone(),
+                quality: quality as i16,
+            };
+            if self.hang(home, person.spot, made, price) {
+                self.tell(Event::Hung(id));
+                return;
+            }
+        }
+        let amount = self.fetches(person.household, price).max(1);
+        self.earn(person.household, amount, true);
+        self.sell_made(person.household);
+        person.feel(Moment::Sold, None, step);
+        self.tell(Event::Sold { person: id, amount });
+    }
+
+    /// Hangs something made at home on the free wall nearest to a spot, in the same room if it
+    /// can be.
+    fn hang(&mut self, home: LotId, near: Spot, made: Made, worth: i32) -> bool {
+        let catalogue = self.catalogue().clone();
+        let (Some(kind), Some(lot)) = (catalogue.made(), self.lot(home)) else {
+            return false;
         };
-        let level = person.skills.entry(skill).or_insert(0);
-        // The first steps are the quick ones.
-        if *level < 40 || self.state.chance.percent(110 - i32::from(*level)) {
-            *level = (*level + gain).min(100);
+        let plan = self.plan(home);
+        let room = plan.room(near);
+        // One of the player's own pictures may have been the model.
+        let theirs = lot.owner.and_then(|id| self.state.households.get(&id));
+        let theirs: Vec<_> = theirs.map_or(Vec::new(), |h| h.pictures.keys().copied().collect());
+        let indoors = lot.tiles().filter(|&tile| plan.is_indoors(tile));
+        let cells = indoors.flat_map(|tile| {
+            let corner = Cell::new(tile.x * 2, tile.y * 2);
+            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| corner.offset(x, y))
+        });
+        let mut spots: Vec<(bool, i32, Cell, Turn)> = cells
+            .flat_map(|cell| Turn::ALL.map(|turn| (cell, turn)))
+            .map(|(cell, turn)| {
+                let away = Some(room) != Some(plan.room_at(cell.tile()));
+                (away, cell.middle().distance(near), cell, turn)
+            })
+            .collect();
+        spots.sort_by_key(|&(away, far, cell, turn)| (away, far, cell, turn.quarters()));
+        let at = |&(_, _, cell, turn): &(bool, i32, Cell, Turn)| {
+            let object = Object {
+                kind: kind.key.clone(),
+                cell,
+                turn,
+                paid: worth,
+                switch: Switch::default(),
+                picture: None,
+                made: Some(made.clone()),
+            };
+            let good = crate::build::fits(lot, &catalogue, &object, kind).is_ok();
+            good.then_some(object)
+        };
+        let Some(mut object) = spots.iter().find_map(at) else {
+            return false;
+        };
+        object.picture = self.state.chance.pick(&theirs).copied();
+        let number = ObjectId(self.number());
+        if let Some(lot) = self.state.lots.get_mut(&home) {
+            lot.objects.insert(number, object);
+        }
+        self.survey_again(home);
+        true
+    }
+
+    fn buy_food(&mut self, household: HouseholdId, price: i32) {
+        let day = self.day() as u32;
+        let Some(home) = self.state.households.get_mut(&household) else {
+            return;
+        };
+        let paid = price.min(home.money.max(0));
+        home.money -= paid;
+        home.weeks[0].food += price;
+        // Nobody goes hungry: the shop writes the rest down.
+        if paid < price {
+            home.owed += price - paid;
+            home.since.get_or_insert(day);
+        }
+    }
+
+    /// Minutes of doing something make somebody better at it: the first steps are the quick ones,
+    /// and in low spirits one learns little.
+    pub(crate) fn practise(
+        &mut self,
+        id: PersonId,
+        person: &mut Person,
+        skill: Skill,
+        minutes: i32,
+    ) {
+        let gift = match skill {
+            Skill::Painting => person.is(Trait::Creative),
+            Skill::Cooking => person.is(Trait::Gourmand),
+            Skill::Learning => person.is(Trait::Bookish),
+        };
+        let spirits = (60 + person.mood() * 2 / 3).clamp(60, 120);
+        let practice = person.skills.entry(skill).or_default();
+        let before = i32::from(practice.level);
+        // Hundredths of a point in an hour.
+        let an_hour = 160 - before * 12 / 1000;
+        let gain = an_hour * minutes * spirits * if gift { 13 } else { 10 } / 60_000;
+        let today = (self.state.step / DAY) as u32;
+        if practice.last != today {
+            practice.minutes = 0;
+        }
+        // After that one goes on for the pleasure of it.
+        let gain = if practice.is_tired(today) {
+            gain / 4
+        } else {
+            gain
+        };
+        practice.minutes = practice.minutes.saturating_add(minutes as u16);
+        practice.level = (before + gain).min(10_000) as i16;
+        practice.last = today;
+        let level = i32::from(practice.level) / 100;
+        if level / 10 > before / 1000 {
+            self.tell(Event::Better {
+                person: id,
+                skill,
+                level,
+            });
         }
     }
 
@@ -1150,13 +1381,17 @@ impl World {
         for lot in self.state.lots.values_mut() {
             for thing in lot.things.values_mut() {
                 if let ThingKind::Meal {
-                    since, portions, ..
+                    since,
+                    portions,
+                    by,
+                    ..
                 } = thing.kind
                     && step > since + KEEPS
                     && !matches!(thing.at, At::Hands(_))
                 {
                     thing.kind = ThingKind::Dirty {
                         pieces: 1 + portions / 2,
+                        by,
                     };
                 }
             }

@@ -13,7 +13,10 @@ What works today is described in the [README](../../README.md).
   more cool things and import your own stuff and link up with other people, like having sessions and
   servers. You should again make use of my techstack"
 
-That sentence is all the owner has said about this game. What follows from it is written as questions.
+- **D2.i6** (owner, 2026-12-26, for all the new games): "continue developing my new games, use
+  subagents. Focus on coherent and nice game mechanics, not so much on graphics here"
+
+That is all the owner has said about this game. What follows from it is written as questions.
 
 ### Applied from elsewhere
 
@@ -35,7 +38,9 @@ correction.
   day. *Recommendation:* things people make together that stay in the world: a band that rehearses in
   the garage and plays for the street, a workshop whose products furnish the home, a garden that feeds
   a table of guests. They use what is there (skills, furniture as data, several people at one thing)
-  and are more fun with others watching, which is what servers are for.
+  and are more fun with others watching, which is what servers are for. *A first piece, as a proposal
+  (2026-12-26):* what somebody paints can hang in the home, signed and as good as the painter, and
+  with one of the player's own pictures as its motif. See Q22.i6.
 - **Q3** What may players import, and in what form? *Interim:* pictures (JPEG or PNG), for a wall or a
   rug, cropped to 4:3 and made small, twelve a household; and whole homes as one file. Furniture is
   data already, but only the game's own catalogue is read. *Recommendation:* furniture next, as one
@@ -60,7 +65,8 @@ correction.
 - **Q8** Which needs and traits do people have? *Interim:* food, sleep, washing, toilet, fun, company
   and ease; ten traits, two or three each, which change how fast a need falls and what somebody
   likes to do. *Recommendation:* keep the seven needs, and add depth through traits, skills and
-  memories rather than more bars.
+  memories rather than more bars. *Since 2026-12-26:* three skills, and what somebody remembers
+  another for (Q19.i6); no new need.
 - **Q9** How free are people? *Interim:* they decide for themselves whenever nobody has told them
   anything, and drop what they were told only when a need becomes dire. It cannot be turned down.
   *Recommendation:* a choice a household makes among three: as now; only needs, no pastimes; and only
@@ -68,7 +74,9 @@ correction.
 - **Q10** How do work and money go? *Interim:* a job has weekdays, hours and a wage; whoever works
   leaves the lot and comes back. Food, bills and furniture cost money. A painting sells for a little.
   *Recommendation:* leave it that simple until Q2 is answered; money earned by what people make would
-  say more about them than a career ladder.
+  say more about them than a career ladder. *Since 2026-12-26* work has four steps and money can run
+  out (Q17.i6, Q18.i6), against that recommendation: without either, no choice made a difference
+  after a month.
 - **Q11** How does time pass with several players? *Interim:* the world has one clock. Each player
   asks for a speed and the slowest wish counts, so anybody can pause. *Recommendation:* on a server
   one steady speed, faster only while everybody who is there wants it, and no pause; building then
@@ -87,3 +95,34 @@ correction.
 - **Q15** How large do homes get? *Interim:* a lot of 16 by 13 m on one floor, eight people a
   household. Every place already says which level it is on. *Recommendation:* a second floor and
   stairs in the milestone after the server.
+- **Q16.i6** Who chooses what somebody wants for themselves? *Interim:* they do, by their traits, what
+  they are good at and whom they like: one wish at a time, met in one to four weeks, and given up when
+  nothing comes of it for 24 days. The player can help or not, and not pick another.
+  *Recommendation:* keep that they choose, and let the player pick among three when a wish has come
+  true, so that a life is shaped together.
+- **Q17.i6** How far does work go? *Interim:* four lines of work (archive, kitchen, sign workshop,
+  buses) with four steps each. A day counts for or against somebody by sleep, spirits, being on time
+  and skill, and the player chooses line and hours. *Recommendation:* keep it to these, and add lines
+  only with a skill or a thing at home that belongs to them; work itself stays out of sight.
+- **Q18.i6** How hard is it to be short of money? *Interim:* bills come on Sundays and grow with what
+  stands in the home. The shop gives credit, so nobody starves. After four days of debt the dearest
+  piece nobody needs to live is taken each day, never beds, kitchen, bath, or what somebody made or
+  brought. Whoever has no work then looks for some unasked. The first home begins with 900.
+  *Recommendation:* keep it. It can be recovered from and hurts enough to plan for; a gentler setting
+  that takes nothing could be a choice for a household (as in Q9).
+- **Q19.i6** What do people remember of each other? *Interim:* a liking that settles back towards how
+  well they suit each other when nothing happens, and the last thing that moved it: a talk, a dinner,
+  dishes left standing, being woken, being shown something. Whoever likes another too little shows
+  them nothing, and cooks for nobody they cannot stand. *Recommendation:* later a few remembered
+  events for each pair in place of only the last, once people meet across households.
+- **Q20.i6** Does what is not practised fade? *Interim:* after five days without it, slowly, and the
+  higher the skill the faster; and after two hours in a day more of the same teaches little.
+  *Recommendation:* keep both. They are what makes nobody good at everything.
+- **Q21.i6** Do people go on in life when nobody plays? *Interim:* yes, they follow their own wishes
+  and get somewhere, more slowly and less evenly than with a player. *Recommendation:* keep it for one
+  household; on a server a home whose players are away should stand still (see Q11).
+- **Q22.i6** What may hang on a wall that people made themselves? *Interim:* paintings. Each carries
+  who made it and how good it is, gives the room charm by that, travels with the home's file, and
+  shows either a landscape the game draws or one of the player's pictures as its motif. The street
+  buys them too, for less with each one sold in a short time. *Recommendation:* the same rule for the
+  next things made at home (a shelf, a dish for the street, a song), before the imports of Q3 widen.

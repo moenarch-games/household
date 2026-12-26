@@ -7,20 +7,24 @@
 use crate::build::fits;
 use crate::catalogue::{Catalogue, Need, plain};
 use crate::grid::Spot;
-use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, pairs};
-use crate::person::{Person, PersonId, Whereabouts};
+use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, ThingKind, pairs};
+use crate::person::{DAY, Person, PersonId, Whereabouts};
 use crate::picture::{Album, PictureId, PictureMeta};
+use crate::purse::{Fare, Week};
+use crate::wish::{REMEMBERED, Wish, Wished};
+use crate::work::GRADES;
 use crate::world::{Household, QUEUE, State, World};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
-/// The version this game writes, and the only one it reads: there is no older one yet.
-pub const VERSION: u32 = 1;
+/// The version this game writes. Older ones are brought up to it, see [`crate::raise`].
+pub const VERSION: u32 = 2;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -77,7 +81,8 @@ pub struct Home {
     pub returned: Vec<String>,
 }
 
-fn head(text: &str, format: &str) -> Result<(), String> {
+/// Reads a file of a format, whatever version of this game wrote it.
+fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
     if text.len() > LONGEST {
         return Err("the file is too long".into());
     }
@@ -89,11 +94,14 @@ fn head(text: &str, format: &str) -> Result<(), String> {
         ));
     }
     match head.version {
-        VERSION => Ok(()),
-        0..VERSION => Err(format!(
-            "the file is of version {}, which is no longer read",
-            head.version
-        )),
+        VERSION => serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}")),
+        1 => {
+            let mut file =
+                serde_json::from_str(text).map_err(|_| "this is no file of this game")?;
+            crate::raise::from_1(&mut file);
+            serde_json::from_value(file).map_err(|e| format!("the file is damaged: {e}"))
+        }
+        0 => Err("the file is of a version that was never written".into()),
         _ => Err("the file was written by a newer game".into()),
     }
 }
@@ -133,6 +141,13 @@ fn sound_household(it: &Household) -> Result<(), String> {
     ensure(plain(&it.name, limits::NAME), "a household's name")?;
     let purse = |money: i32| money.abs() <= limits::MONEY;
     ensure(purse(it.money) && purse(it.owed) && it.owed >= 0, "money")?;
+    let week = |week: &Week| {
+        [week.wages, week.sales, week.food, week.bills]
+            .into_iter()
+            .all(purse)
+    };
+    ensure(it.weeks.iter().all(week), "the household's book")?;
+    ensure((0..=100).contains(&it.eager), "what pictures fetch")?;
     ensure(
         it.pictures.len() <= crate::picture::MOST,
         "too many pictures",
@@ -166,6 +181,16 @@ fn sound_lot(lot: &Lot) -> Result<(), String> {
         }),
         "a piece of furniture",
     )?;
+    let made = |made: &crate::home::Made| {
+        plain(&made.name, limits::NAME) && (0..=100).contains(&made.quality)
+    };
+    ensure(
+        lot.objects
+            .values()
+            .filter_map(|o| o.made.as_ref())
+            .all(made),
+        "something made at home",
+    )?;
     let on_floor = |at: &At| matches!(at, At::Floor(spot) if !lot.has_cell(spot.cell()));
     ensure(!lot.things.values().any(|t| on_floor(&t.at)), "a thing")
 }
@@ -183,7 +208,7 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
         "somebody's memory",
     )?;
     ensure(
-        it.skills.values().all(|s| (0..=100).contains(s)),
+        it.skills.values().all(|s| (0..=10_000).contains(&s.level)),
         "somebody's skills",
     )?;
     let known = |f: &crate::person::Feeling| f.liking.abs() <= 100 && (0..=100).contains(&f.known);
@@ -203,12 +228,24 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
     let good = |way: &Vec<Spot>| way.len() <= 4096 && way.iter().all(|s| lot.has_cell(s.cell()));
     ensure(ways.into_iter().all(good), "somebody's way")?;
     let job = it.job.as_ref().is_none_or(|job| {
-        plain(&job.title, limits::NAME)
+        usize::from(job.grade) < GRADES
+            && (0..=100).contains(&job.standing)
             && job.from < job.to
+            && job.from <= 21 * 60
             && job.to <= 24 * 60
-            && (0..=1000).contains(&job.pay)
+            && job.marks.len() <= 8
     });
-    ensure(job, "somebody's work")
+    ensure(job, "somebody's work")?;
+    let sound = |wish: Wish| match wish {
+        Wish::Skill(_, to) => (1..=100).contains(&to),
+        Wish::Post(_, grade) => (1..GRADES).contains(&usize::from(grade)),
+        _ => true,
+    };
+    let wished = it.wish.is_none_or(|w: Wished| {
+        sound(w.what) && (0..=100).contains(&w.best) && w.moved < 1 << 40 && w.since < 1 << 40
+    });
+    let met = it.met.len() <= REMEMBERED && it.met.iter().all(|met| sound(met.what));
+    ensure(wished && met, "what somebody wishes for")
 }
 
 /// Takes out what the catalogue does not have and what cannot be where it is. Returns what that
@@ -281,9 +318,7 @@ impl World {
     ///
     /// What is wrong with the file.
     pub fn load(text: &str, catalogue: Arc<Catalogue>) -> Result<(Self, Album), String> {
-        head(text, WORLD_FORMAT)?;
-        let file: WorldFile =
-            serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}"))?;
+        let file: WorldFile = open(text, WORLD_FORMAT)?;
         let album = unwrap(file.pictures)?;
         let mut state = file.state;
         ensure(state.lots.len() <= limits::LOTS, "too many lots")?;
@@ -347,15 +382,25 @@ impl World {
             top = top.max(number + 1);
             number
         };
+        let (now, day) = (self.state.step, (self.state.step / DAY) as u32);
         lot.at = at;
         lot.objects = (lot.objects.into_iter())
-            .map(|(id, o)| (ObjectId(new(id.0)), o))
+            .map(|(id, mut o)| {
+                if let Some(made) = &mut o.made {
+                    made.by = PersonId(new(made.by.0));
+                }
+                (ObjectId(new(id.0)), o)
+            })
             .collect();
         lot.things = (lot.things.into_iter())
             .map(|(id, mut thing)| {
                 if let At::Slot { object, .. } = &mut thing.at {
                     *object = ObjectId(new(object.0));
                 }
+                let (ThingKind::Meal { by, .. }
+                | ThingKind::Helping { by, .. }
+                | ThingKind::Dirty { by, .. }) = &mut thing.kind;
+                *by = by.map(|by| PersonId(new(by.0)));
                 (ThingId(new(id.0)), thing)
             })
             .collect();
@@ -366,12 +411,30 @@ impl World {
                     .into_iter()
                     .map(|(id, f)| (PersonId(new(id.0)), f))
                     .collect();
+                person.bed = person.bed.map(|bed| ObjectId(new(bed.0)));
+                for met in &mut person.met {
+                    if let Wish::Friend(other) = &mut met.what {
+                        *other = PersonId(new(other.0));
+                    }
+                }
+                // Time is counted anew here: nothing has been left lying since elsewhere.
+                if let Some(wished) = &mut person.wish {
+                    if let Wish::Friend(other) = &mut wished.what {
+                        *other = PersonId(new(other.0));
+                    }
+                    (wished.since, wished.moved, wished.last) = (now, now, u32::MAX);
+                }
+                for practice in person.skills.values_mut() {
+                    practice.last = day;
+                }
                 (PersonId(new(id.0)), person)
             })
             .collect();
         self.state.next = top;
         let household = HouseholdId(self.number());
-        self.state.households.insert(household, home.household);
+        let mut theirs = home.household;
+        theirs.since = (theirs.owed > 0).then_some(day);
+        self.state.households.insert(household, theirs);
         lot.owner = Some(household);
         let lot = self.add_lot(lot);
         for (id, mut person) in people {
@@ -407,6 +470,10 @@ impl World {
             name: name.to_owned(),
             money,
             owed: 0,
+            since: None,
+            fare: Fare::default(),
+            eager: 100,
+            weeks: [Week::default(); 2],
             pictures: BTreeMap::new(),
         };
         self.state.households.insert(id, household);
@@ -432,9 +499,7 @@ impl Home {
     ///
     /// What is wrong with the file.
     pub fn read(text: &str, catalogue: &Catalogue) -> Result<Self, String> {
-        head(text, HOME_FORMAT)?;
-        let file: HomeFile =
-            serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}"))?;
+        let file: HomeFile = open(text, HOME_FORMAT)?;
         let album = unwrap(file.pictures)?;
         let (mut household, mut lot, mut people) = (file.household, file.lot, file.people);
         sound_household(&household)?;
@@ -451,7 +516,25 @@ impl Home {
                 people
                     .values()
                     .flat_map(|p| p.feelings.keys().map(|id| id.0)),
-            );
+            )
+            .chain(people.values().filter_map(|p| Some(p.bed?.0)))
+            .chain(
+                lot.objects
+                    .values()
+                    .filter_map(|o| Some(o.made.as_ref()?.by.0)),
+            )
+            .chain(lot.things.values().filter_map(|thing| match thing.kind {
+                ThingKind::Meal { by, .. }
+                | ThingKind::Helping { by, .. }
+                | ThingKind::Dirty { by, .. } => Some(by?.0),
+            }))
+            .chain(people.values().flat_map(|p| {
+                let wishes = (p.met.iter().map(|met| met.what)).chain(p.wish.map(|w| w.what));
+                wishes.filter_map(|wish| match wish {
+                    Wish::Friend(other) => Some(other.0),
+                    _ => None,
+                })
+            }));
         ensure(ids.into_iter().all(small), "its numbers")?;
         let (worth, returned) = mend(&mut lot, catalogue);
         household.money += worth;
@@ -463,11 +546,14 @@ impl Home {
             (person.queue, person.hands, person.heeds) = (Vec::new(), None, None);
             (person.shuns, person.felt, person.thought) = (Vec::new(), Vec::new(), 0);
             person.feelings.retain(|id, _| here.contains(id));
+            person.wish = person
+                .wish
+                .filter(|w| !matches!(w.what, Wish::Friend(other) if !here.contains(&other)));
         }
         lot.things
             .retain(|_, thing| !matches!(thing.at, At::Hands(_)));
         for thing in lot.things.values_mut() {
-            if let crate::home::ThingKind::Meal { since, .. } = &mut thing.kind {
+            if let ThingKind::Meal { since, .. } = &mut thing.kind {
                 *since = 0;
             }
         }

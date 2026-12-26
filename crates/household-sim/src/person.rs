@@ -2,8 +2,10 @@
 
 use crate::catalogue::{Key, Need, Prop, Service, Skill};
 use crate::grid::{Spot, Turn};
-use crate::home::{HouseholdId, LotId, ids, pairs};
+use crate::home::{HouseholdId, LotId, ObjectId, ids, pairs};
 use crate::task::Task;
+use crate::wish::{Met, Wished};
+use crate::work::Job;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -25,6 +27,10 @@ pub const PER_STEP: i32 = PERCENT / HOUR as i32;
 /// Below this (percent) a need troubles somebody, and below that they drop what they are doing.
 pub const LOW: i32 = 30;
 pub const DIRE: i32 = 12;
+
+/// From this liking on, one does somebody a favour; below that one does not cook for them.
+pub const HELPS: i32 = 25;
+pub const SHUNNED: i32 = -40;
 
 /// How the needs stand, each from 0 to [`FULL`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +152,22 @@ pub enum Moment {
     MissedWork,
     Sold,
     Alone,
+    /// What they wished for has come true.
+    Fulfilled,
+    /// It has come closer.
+    Farther,
+    /// It has not for days.
+    Stuck,
+    /// Somebody they are fond of got what they wished for.
+    GladFor,
+    SteppedUp,
+    SteppedDown,
+    AteTogether,
+    Debts,
+    /// They live with somebody they are close to.
+    AmongFriends,
+    /// They live with somebody they cannot stand.
+    BadBlood,
 }
 
 impl Moment {
@@ -170,6 +192,16 @@ impl Moment {
             Self::MissedWork => (-6, 12),
             Self::Sold => (7, 8),
             Self::Alone => (-5, 6),
+            Self::Fulfilled => (14, 72),
+            Self::Farther => (5, 12),
+            Self::Stuck => (-7, 26),
+            Self::GladFor => (6, 36),
+            Self::SteppedUp => (10, 48),
+            Self::SteppedDown => (-12, 48),
+            Self::AteTogether => (5, 10),
+            Self::Debts => (-9, 25),
+            Self::AmongFriends => (6, 25),
+            Self::BadBlood => (-8, 25),
         }
     }
 }
@@ -189,20 +221,50 @@ pub struct Feeling {
     pub liking: i16,
     /// How well they know them, from 0 to 100.
     pub known: i16,
+    /// What they remember of them: the last thing that changed it.
+    pub over: Option<Deed>,
 }
 
-/// A place of work outside the lot.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Job {
-    pub title: String,
-    /// Which days of the week, Monday first.
-    pub days: [bool; 7],
-    /// From when to when, in minutes of the day.
-    pub from: u16,
-    pub to: u16,
-    /// For an hour.
-    pub pay: i32,
+/// What somebody did that another remembers them for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Deed {
+    TalkedWell,
+    TalkedBadly,
+    CookedWell,
+    CookedBadly,
+    LeftDishes,
+    Woke,
+    Taught,
+    /// Nothing: they have had little to do with each other.
+    Nothing,
 }
+
+/// How practised somebody is at something.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Practice {
+    /// In hundredths, up to 10,000.
+    pub level: i16,
+    /// The last day they did it.
+    pub last: u32,
+    /// How long they did on that day.
+    #[serde(default)]
+    pub minutes: u16,
+}
+
+/// Minutes in a day after which more of the same teaches little.
+pub const ENOUGH: u16 = 120;
+
+impl Practice {
+    /// Whether they have done so much of it on a day that more teaches little.
+    #[must_use]
+    pub const fn is_tired(&self, day: u32) -> bool {
+        self.last == day && self.minutes >= ENOUGH
+    }
+}
+
+/// Days without practice until one begins to forget.
+pub const FORGETS: u32 = 5;
 
 /// How somebody looks. The simulation only keeps it: names of pieces in the kit and colours.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,9 +296,8 @@ pub struct Person {
     #[serde(with = "pairs")]
     pub feelings: BTreeMap<PersonId, Feeling>,
     pub felt: Vec<Felt>,
-    /// How practised they are, from 0 to 100.
     #[serde(with = "pairs")]
-    pub skills: BTreeMap<Skill, i16>,
+    pub skills: BTreeMap<Skill, Practice>,
     pub job: Option<Job>,
     pub at: Whereabouts,
     pub spot: Spot,
@@ -254,12 +315,17 @@ pub struct Person {
     pub thought: u64,
     /// The last day (by number) they went to work or missed it.
     pub worked: Option<u64>,
+    pub wish: Option<Wished>,
+    /// The wishes that came true.
+    pub met: Vec<Met>,
+    /// The bed they think of as theirs: the one they last slept in.
+    pub bed: Option<ObjectId>,
 }
 
 /// Something to leave alone for a while.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shun {
-    Object(crate::home::ObjectId),
+    Object(ObjectId),
     Person(PersonId),
     Thing(crate::home::ThingId),
     Service(Service),
@@ -288,6 +354,9 @@ impl Person {
             shuns: Vec::new(),
             thought: 0,
             worked: None,
+            wish: None,
+            met: Vec::new(),
+            bed: None,
         }
     }
 
@@ -307,12 +376,47 @@ impl Person {
 
     #[must_use]
     pub fn skill(&self, skill: Skill) -> i32 {
-        i32::from(self.skills.get(&skill).copied().unwrap_or(0))
+        self.skills
+            .get(&skill)
+            .map_or(0, |s| i32::from(s.level) / 100)
+    }
+
+    /// Sets how practised they are, from 0 to 100.
+    pub fn train(&mut self, skill: Skill, level: i32, day: u32) {
+        let level = (level.clamp(0, 100) * 100) as i16;
+        let practice = Practice {
+            level,
+            last: day,
+            minutes: 0,
+        };
+        self.skills.insert(skill, practice);
     }
 
     #[must_use]
     pub fn liking(&self, other: PersonId) -> i32 {
         self.feelings.get(&other).map_or(0, |f| i32::from(f.liking))
+    }
+
+    /// How far two suit each other by what they are like: below nothing, they grate.
+    #[must_use]
+    pub fn alike(&self, other: &Self) -> i32 {
+        let both = self.traits.iter().filter(|t| other.is(**t)).count() as i32;
+        let against = self.traits.iter().filter_map(|t| t.opposite());
+        both - against.filter(|t| other.is(*t)).count() as i32
+    }
+
+    /// Whether they get on with somebody well enough to do them a favour.
+    #[must_use]
+    pub fn would_help(&self, other: PersonId) -> bool {
+        self.liking(other) >= HELPS
+    }
+
+    /// Thinks better or worse of somebody for something they did.
+    pub fn remember(&mut self, other: PersonId, by: i32, deed: Deed) {
+        self.like(other, by, 0);
+        if let Some(feeling) = self.feelings.get_mut(&other) {
+            feeling.over = Some(deed);
+        }
     }
 
     pub fn like(&mut self, other: PersonId, by: i32, known: i32) {
@@ -340,9 +444,11 @@ impl Person {
         let average = all.iter().sum::<i32>() / all.len() as i32;
         let (_, worst) = self.needs.worst();
         let felt: i32 = self.felt.iter().map(|f| f.what.weight().0).sum();
-        let felt = felt.clamp(-30, 16);
-        // Somebody whose needs are met decently is content, not blissful.
-        ((average * 3 + worst * 2) / 5 + felt).clamp(0, 100)
+        let felt = felt.clamp(-32, 24);
+        // Somebody whose needs are met decently is content, not blissful. What they have made of
+        // their life stays with them.
+        let lasting = 3 * (self.met.len() as i32).min(4);
+        ((average * 3 + worst * 2) * 4 / 25 + felt + lasting).clamp(0, 100)
     }
 
     pub fn face(&mut self, turn: Turn) {

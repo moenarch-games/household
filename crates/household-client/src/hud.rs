@@ -6,10 +6,11 @@ use crate::settings::{Setting, Settings};
 use crate::stage::{Walls, linear};
 use crate::ui::{self, CAP_HEIGHT, Item};
 use crate::words;
-use household_sim::catalogue::{Key, Need};
+use household_sim::catalogue::{Key, Need, Skill};
 use household_sim::home::{HouseholdId, LotId};
 use household_sim::person::{LOW, Person, PersonId};
 use household_sim::picture::PictureId;
+use household_sim::purse::{Fare, GRACE, days_to_bills};
 use household_sim::world::{Speed, World};
 use render_engine::glam::{Vec2, Vec4};
 
@@ -34,6 +35,13 @@ pub enum Press {
     BringPicture,
     Picture(PictureId),
     Files,
+    /// The household's book.
+    Purse,
+    Fare(Fare),
+    /// How somebody's life goes, or their day.
+    Life(bool),
+    /// What can be changed about somebody's work.
+    Work(PersonId),
     KeepHome,
     OpenHome,
     StartAnew,
@@ -99,6 +107,7 @@ pub struct Note {
 pub struct Shown<'a> {
     pub sim: &'a World,
     pub lot: LotId,
+    pub home: HouseholdId,
     pub people: Vec<PersonId>,
     pub selected: Option<PersonId>,
     pub menu: Option<&'a Menu>,
@@ -107,6 +116,8 @@ pub struct Shown<'a> {
     pub walls: Walls,
     pub settings: &'a Settings,
     pub files: bool,
+    pub purse: bool,
+    pub life: bool,
     /// The other homes there are to go to.
     pub others: Vec<(HouseholdId, String)>,
     pub help: bool,
@@ -210,6 +221,9 @@ pub fn groups(sim: &World) -> Vec<String> {
     all
 }
 
+/// How far down an unfolded slip what is on its tabs begins.
+const TABS: f32 = 36.0;
+
 /// Pieces on a page of the catalogue.
 const PAGE: usize = 8;
 
@@ -249,6 +263,9 @@ impl Hud {
         }
         if let Some(menu) = shown.menu {
             hud.menu(menu, size);
+        }
+        if shown.purse && shown.build.is_none() {
+            hud.purse(shown, size);
         }
         if shown.files {
             hud.files(shown, size);
@@ -371,7 +388,31 @@ impl Hud {
                 format!("${}", home.money)
             };
             let colour = if home.owed > 0 { clay() } else { moss() };
-            self.text(&words, at + Vec2::new(168.0, 24.0), 17.0, colour);
+            let from = at + Vec2::new(158.0, 6.0);
+            let over = self.zone(from, Vec2::new(162.0, 28.0), Press::Purse);
+            self.rect(
+                from,
+                Vec2::new(162.0, 28.0),
+                6.0,
+                ink(if over { 0.14 } else { 0.05 }),
+            );
+            self.text(&words, at + Vec2::new(166.0, 25.0), 17.0, colour);
+            let long = ui::advance(&words, 17.0);
+            if home.owed == 0 && long < 80.0 {
+                let bills = sim.weekly_bills(shown.home);
+                let short = home.money < bills;
+                let words = match days_to_bills(sim.state.step) {
+                    0 => format!("-{bills} today"),
+                    days => format!("-{bills} in {days} d"),
+                };
+                self.fitted(
+                    &words,
+                    at + Vec2::new(174.0 + long, 24.0),
+                    13.0,
+                    142.0 - long,
+                    if short { clay() } else { ink(0.6) },
+                );
+            }
         }
         let asked = sim.speed();
         let names = [
@@ -411,7 +452,7 @@ impl Hud {
             && job.days[(sim.day() % 7) as usize]
         {
             let share = |minute: u16| f32::from(minute) / 1440.0 * long;
-            let wide = share(job.to) - share(job.from);
+            let wide = share(job.leaves()) - share(job.from);
             self.rect(
                 from + Vec2::new(share(job.from), 8.0),
                 Vec2::new(wide, 3.0),
@@ -461,7 +502,7 @@ impl Hud {
         let sim = shown.sim;
         let wide = 286.0_f32.min(size.x * 0.46);
         let trouble = words::trouble(sim, person);
-        let base = if trouble.is_some() { 84.0 } else { 66.0 };
+        let base = if trouble.is_some() { 101.0 } else { 83.0 };
         let rest = if open {
             self.unfolded(shown, person)
         } else {
@@ -500,11 +541,27 @@ impl Hud {
             (why, Some(next)) => format!("{why}; {next}"),
         };
         self.fitted(&line, pen + Vec2::new(0.0, 57.0), 13.0, room, ink(0.66));
+        if let Some(wished) = person.wish {
+            let words = format!("Wants {}", words::wish(sim, wished.what));
+            self.fitted(
+                &words,
+                pen + Vec2::new(0.0, 74.0),
+                13.0,
+                room - 58.0,
+                ink(0.8),
+            );
+            let (has, of) = sim.progress(id, person, &wished);
+            self.bar(
+                pen + Vec2::new(room - 50.0, 66.0),
+                Vec2::new(50.0, 7.0),
+                (has * 100 / of.max(1)).clamp(0, 100),
+            );
+        }
         if let Some(trouble) = trouble {
-            self.rect(at + Vec2::new(16.0, 65.0), Vec2::new(6.0, 6.0), 3.0, clay());
+            self.rect(at + Vec2::new(16.0, 82.0), Vec2::new(6.0, 6.0), 3.0, clay());
             self.fitted(
                 &trouble,
-                pen + Vec2::new(10.0, 75.0),
+                pen + Vec2::new(10.0, 92.0),
                 13.0,
                 room - 10.0,
                 clay(),
@@ -519,21 +576,40 @@ impl Hud {
     /// How much more an unfolded slip takes.
     fn unfolded(&self, shown: &Shown, person: &Person) -> f32 {
         let others = shown.people.len().saturating_sub(1) as f32;
+        if shown.life {
+            let work = if person.job.is_some() { 63.0 } else { 0.0 };
+            return TABS
+                + 21.0
+                + 24.0
+                + work
+                + 6.0
+                + Skill::ALL.len() as f32 * 17.0
+                + others * 31.0
+                + person.met.len().min(3) as f32 * 17.0
+                + 12.0;
+        }
         let feels = f32::from(u8::from(!person.felt.is_empty()));
-        12.0 + 7.0 * 17.0
-            + 26.0
-            + others * 17.0
-            + feels * 17.0
-            + 22.0
-            + person.queue.len() as f32 * 24.0
-            + 10.0
+        TABS + 7.0 * 17.0 + 26.0 + feels * 17.0 + 22.0 + person.queue.len() as f32 * 24.0 + 10.0
     }
 
     fn unfold(&mut self, shown: &Shown, id: PersonId, person: &Person, at: Vec2, room: f32) {
         let sim = shown.sim;
         let mut y = at.y + 4.0;
         self.rect(Vec2::new(at.x, y), Vec2::new(room, 1.0), 0.0, ink(0.15));
-        y += 8.0;
+        y += 6.0;
+        let half = Vec2::new(room / 2.0 - 3.0, 20.0);
+        for (i, (name, life)) in [("The day", false), ("Their life", true)]
+            .into_iter()
+            .enumerate()
+        {
+            let at = Vec2::new(at.x + i as f32 * (half.x + 6.0), y);
+            self.button(name, at, half, shown.life == life, Press::Life(life));
+        }
+        y = at.y + TABS - 2.0;
+        if shown.life {
+            self.life(shown, id, person, Vec2::new(at.x, y), room);
+            return;
+        }
         for need in Need::ALL {
             let has = person.needs.of(need);
             let colour = if has < LOW { clay() } else { ink(0.8) };
@@ -552,8 +628,8 @@ impl Hud {
             .collect();
         let mut line = words::upper(&traits.join(", "));
         if let Some(job) = &person.job {
-            let hours = format!("{}–{}", job.from / 60, job.to / 60);
-            line = format!("{line}. {}, {hours}", job.title);
+            let hours = format!("{}–{}", job.from / 60, job.leaves() / 60);
+            line = format!("{line}. {}, {hours}", job.title());
         }
         self.fitted(&line, Vec2::new(at.x, y + 14.0), 13.0, room, ink(0.8));
         y += 24.0;
@@ -567,25 +643,6 @@ impl Hud {
                 13.0,
                 room,
                 colour,
-            );
-            y += 17.0;
-        }
-        for &other in shown.people.iter().filter(|other| **other != id) {
-            let name = sim.person(other).map_or("", |p| &p.name);
-            let line = format!(
-                "{} {name}",
-                words::upper(words::relation(sim, person, other))
-            );
-            self.fitted(&line, Vec2::new(at.x, y + 8.0), 13.0, room - 74.0, ink(0.8));
-            // From cross on the left to close on the right.
-            let from = Vec2::new(at.x + room - 66.0, y + 2.0);
-            self.rect(from, Vec2::new(66.0, 5.0), 2.5, ink(0.13));
-            let share = (person.liking(other) + 100) as f32 / 200.0;
-            self.rect(
-                from + Vec2::new(share * 58.0, -1.5),
-                Vec2::splat(8.0),
-                4.0,
-                standing((share * 100.0) as i32),
             );
             y += 17.0;
         }
@@ -639,6 +696,231 @@ impl Hud {
                 self.button("^", Vec2::new(x, y + 2.0), button, false, sooner);
             }
             y += 24.0;
+        }
+    }
+
+    /// How somebody's life goes: what their wish needs, their work, what they can do, how they
+    /// get on with whom and why, and what they have got.
+    fn life(&mut self, shown: &Shown, id: PersonId, person: &Person, at: Vec2, room: f32) {
+        let sim = shown.sim;
+        let mut y = at.y;
+        let line = |hud: &mut Self, words: &str, y: f32, wide: f32, colour: Vec4| {
+            hud.fitted(words, Vec2::new(at.x, y + 12.0), 13.0, wide, colour);
+        };
+        let needs = format!("Needs {}", words::wish_needs(sim, id, person));
+        line(self, &needs, y, room, ink(0.8));
+        y += 21.0;
+        let title = person.job.as_ref().map_or("No work", |job| job.title());
+        line(self, title, y + 2.0, room - 66.0, ink(1.0));
+        let size = Vec2::new(60.0, 20.0);
+        let place = Vec2::new(at.x + room - 60.0, y);
+        self.button("Work…", place, size, false, Press::Work(id));
+        y += 24.0;
+        if let Some(job) = &person.job {
+            line(self, "Standing", y, 70.0, ink(0.8));
+            self.bar(
+                Vec2::new(at.x + 72.0, y + 4.0),
+                Vec2::new(room - 72.0, 8.0),
+                i32::from(job.standing),
+            );
+            let sum: i32 = job.marks.iter().map(|&(_, by)| i32::from(by)).sum();
+            let colour = if sum < 0 { clay() } else { moss() };
+            line(self, &words::marks(&job.marks), y + 17.0, room, colour);
+            let next = match job.next() {
+                None => "There is no step above this one".to_owned(),
+                Some((skill, asks)) => {
+                    let title = job.line.titles()[usize::from(job.grade) + 1].to_lowercase();
+                    let short = skill.filter(|&skill| person.skill(skill) < asks);
+                    match short {
+                        Some(skill) => {
+                            let skill = words::skill(skill).to_lowercase();
+                            format!("For {title}: {skill} {asks}")
+                        }
+                        None => format!("Good days lead to {title}"),
+                    }
+                }
+            };
+            line(self, &next, y + 34.0, room, ink(0.66));
+            // The usual gap between lines, and a wider one after the last.
+            y += 63.0;
+        }
+        self.rect(
+            Vec2::new(at.x, y - 3.0),
+            Vec2::new(room, 1.0),
+            0.0,
+            ink(0.15),
+        );
+        y += 6.0;
+        for skill in Skill::ALL {
+            let level = person.skill(skill);
+            line(self, words::skill(skill), y, 70.0, ink(0.8));
+            self.bar(
+                Vec2::new(at.x + 72.0, y + 4.0),
+                Vec2::new(room - 100.0, 8.0),
+                level,
+            );
+            let long = ui::advance(&level.to_string(), 13.0);
+            self.text(
+                &level.to_string(),
+                Vec2::new(at.x + room - long, y + 12.0),
+                13.0,
+                ink(0.7),
+            );
+            y += 17.0;
+        }
+        for &other in shown.people.iter().filter(|other| **other != id) {
+            let name = sim.person(other).map_or("", |p| &p.name);
+            let words = format!(
+                "{} {name}",
+                words::upper(words::relation(sim, person, other))
+            );
+            line(self, &words, y, room - 74.0, ink(0.8));
+            // From cross on the left to close on the right.
+            let from = Vec2::new(at.x + room - 66.0, y + 6.0);
+            self.rect(from, Vec2::new(66.0, 5.0), 2.5, ink(0.13));
+            let share = (person.liking(other) + 100) as f32 / 200.0;
+            self.rect(
+                from + Vec2::new(share * 58.0, -1.5),
+                Vec2::splat(8.0),
+                4.0,
+                standing((share * 100.0) as i32),
+            );
+            let over = person.feelings.get(&other).and_then(|feeling| feeling.over);
+            let over = over.map_or("nothing between them yet", words::deed);
+            self.fitted(
+                &format!("{name}: {over}"),
+                Vec2::new(at.x + 8.0, y + 26.0),
+                12.0,
+                room - 8.0,
+                ink(0.6),
+            );
+            y += 31.0;
+        }
+        for met in person.met.iter().rev().take(3) {
+            let words = format!("Got: {}", words::wish(sim, met.what));
+            line(self, &words, y, room, moss());
+            y += 17.0;
+        }
+    }
+
+    /// The household's book: what a week brings and costs, what is eaten, and what everybody
+    /// wants.
+    fn purse(&mut self, shown: &Shown, size: Vec2) {
+        let sim = shown.sim;
+        let Some(home) = sim.state.households.get(&shown.home) else {
+            return;
+        };
+        let wide = 400.0_f32.min(size.x - 20.0);
+        let tall = 242.0 + shown.people.len() as f32 * 19.0;
+        let at = Vec2::new((size.x - wide) / 2.0, 74.0);
+        self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
+        let pen = at + Vec2::new(14.0, 0.0);
+        let room = wide - 28.0;
+        self.text(&home.name, pen + Vec2::new(0.0, 24.0), 17.0, clay());
+        self.button(
+            "×",
+            at + Vec2::new(wide - 30.0, 8.0),
+            Vec2::new(20.0, 18.0),
+            false,
+            Press::Purse,
+        );
+        let (wages, bills) = (sim.weekly_wages(shown.home), sim.weekly_bills(shown.home));
+        let line =
+            format!("A week's wages ${wages}, its bills ${bills} on Sunday, and what is eaten");
+        self.fitted(&line, pen + Vec2::new(0.0, 45.0), 13.0, room, ink(0.8));
+        let line = match home.since {
+            Some(since) => {
+                let left = (since + GRACE).saturating_sub(sim.day() as u32);
+                if left == 0 {
+                    format!("${} owed: a piece is taken every day", home.owed)
+                } else {
+                    format!(
+                        "${} owed: in {left} days pieces are taken for it",
+                        home.owed
+                    )
+                }
+            }
+            None if sim.fare(shown.home) != home.fare => {
+                "With so little in the purse there is only plain food".into()
+            }
+            None => "The more stands in the house, the higher the bills".into(),
+        };
+        let colour = if home.since.is_some() {
+            clay()
+        } else {
+            ink(0.6)
+        };
+        self.fitted(&line, pen + Vec2::new(0.0, 62.0), 13.0, room, colour);
+        let column = |i: usize| pen.x + 88.0 + i as f32 * (room - 88.0) / 5.0;
+        for (i, name) in ["Wages", "Sales", "Food", "Bills", "Left"]
+            .into_iter()
+            .enumerate()
+        {
+            self.text(name, Vec2::new(column(i), at.y + 86.0), 12.0, ink(0.55));
+        }
+        for (row, (name, week)) in [("This week", home.weeks[0]), ("Last week", home.weeks[1])]
+            .into_iter()
+            .enumerate()
+        {
+            let y = at.y + 104.0 + row as f32 * 18.0;
+            self.text(name, Vec2::new(pen.x, y), 13.0, ink(0.8));
+            let left = week.left();
+            let all = [week.wages, week.sales, -week.food, -week.bills, left];
+            for (i, amount) in all.into_iter().enumerate() {
+                let colour = match (i, left) {
+                    (4, ..0) => clay(),
+                    (4, _) => moss(),
+                    _ => ink(0.85),
+                };
+                self.text(&amount.to_string(), Vec2::new(column(i), y), 13.0, colour);
+            }
+        }
+        self.text(
+            "On the table",
+            Vec2::new(pen.x, at.y + 153.0),
+            13.0,
+            ink(0.8),
+        );
+        for (i, fare) in Fare::ALL.into_iter().enumerate() {
+            let each = (room - 88.0) / 3.0;
+            let place = Vec2::new(pen.x + 88.0 + i as f32 * each, at.y + 138.0);
+            let words = format!("{} ${}", words::fare(fare), fare.portion());
+            let size = Vec2::new(each - 5.0, 22.0);
+            self.button(&words, place, size, home.fare == fare, Press::Fare(fare));
+        }
+        let line = "For a helping. They taste it, and think of the cook accordingly";
+        self.fitted(line, pen + Vec2::new(0.0, 176.0), 12.0, room, ink(0.6));
+        let line = format!(
+            "A picture painted here fetches {}% of its price today",
+            home.eager
+        );
+        self.fitted(&line, pen + Vec2::new(0.0, 197.0), 13.0, room, ink(0.8));
+        self.text(
+            "What they want",
+            pen + Vec2::new(0.0, 222.0),
+            13.0,
+            ink(0.55),
+        );
+        let mut y = at.y + 228.0;
+        for &id in &shown.people {
+            let Some((person, wished)) = sim.person(id).and_then(|p| Some((p, p.wish?))) else {
+                continue;
+            };
+            let words = format!("{}: {}", person.name, words::wish(sim, wished.what));
+            self.fitted(
+                &words,
+                Vec2::new(pen.x, y + 13.0),
+                13.0,
+                room - 90.0,
+                ink(0.85),
+            );
+            let (has, of) = sim.progress(id, person, &wished);
+            self.bar(
+                Vec2::new(pen.x + room - 80.0, y + 5.0),
+                Vec2::new(80.0, 8.0),
+                (has * 100 / of.max(1)).clamp(0, 100),
+            );
+            y += 19.0;
         }
     }
 
@@ -933,7 +1215,7 @@ impl Hud {
                 let kinds = catalogue
                     .kinds
                     .values()
-                    .filter(|kind| Some(&kind.group) == name && !kind.is_opening());
+                    .filter(|kind| Some(&kind.group) == name && !kind.is_opening() && !kind.made);
                 let mut kinds: Vec<_> = kinds.collect();
                 kinds.sort_by_key(|kind| kind.price);
                 for kind in kinds {
@@ -1191,7 +1473,15 @@ impl Hud {
             ),
             (
                 "Everybody",
-                "looks after themselves when nobody tells them anything",
+                "looks after themselves, and wants something of their own",
+            ),
+            (
+                "Their life",
+                "on a slip: what the wish needs, their work, who gets on with whom",
+            ),
+            (
+                "The money",
+                "opens the household's book: wages, bills, what is eaten",
             ),
             (
                 "Build",
@@ -1214,7 +1504,7 @@ impl Hud {
             (controls::TURN_PIECE, "turns a piece"),
             (controls::WALLS, "shows the walls cut, up or down"),
         ];
-        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 300.0);
+        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 344.0);
         let at = (size - Vec2::new(wide, tall)) / 2.0;
         self.slip(at, Vec2::new(wide, tall), 0.97, 12.0);
         self.text("How to play", at + Vec2::new(16.0, 28.0), 19.0, clay());

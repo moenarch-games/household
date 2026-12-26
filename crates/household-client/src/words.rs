@@ -1,11 +1,14 @@
 //! What is said about people and things: what somebody is doing, what comes next, why, and what
 //! troubles them. Always on the screen, so short.
 
-use household_sim::catalogue::{Need, Service};
+use household_sim::catalogue::{Need, Service, Skill};
 use household_sim::home::{LotId, ThingKind};
-use household_sim::person::{LOW, Moment, Person, PersonId, Trait, Whereabouts};
+use household_sim::person::{Deed, LOW, Moment, Person, PersonId, Trait, Whereabouts};
+use household_sim::purse::Fare;
 use household_sim::survey::Trouble;
 use household_sim::task::{Activity, Manner, Setback, Step, Task, Why};
+use household_sim::wish::{CHARM, CLOSE, DINNERS, GOOD, PICTURES, Wish};
+use household_sim::work::{ENTRY, Hours, Line, Mark};
 use household_sim::world::World;
 
 pub fn need(need: Need) -> &'static str {
@@ -66,6 +69,16 @@ fn moment(what: Moment) -> &'static str {
         Moment::MissedWork => "missed work",
         Moment::Sold => "sold a picture",
         Moment::Alone => "feels alone",
+        Moment::Fulfilled => "has got what they wished for",
+        Moment::Farther => "is getting somewhere",
+        Moment::Stuck => "gets nowhere with their wish",
+        Moment::GladFor => "is glad for somebody",
+        Moment::SteppedUp => "got on at work",
+        Moment::SteppedDown => "was set back at work",
+        Moment::AteTogether => "ate with everybody",
+        Moment::Debts => "worries about the debts",
+        Moment::AmongFriends => "lives with a friend",
+        Moment::BadBlood => "lives with somebody they cannot stand",
     }
 }
 
@@ -75,6 +88,145 @@ pub fn manner(manner: Manner) -> &'static str {
         Manner::Joke => "Joke",
         Manner::Listen => "Ask how they are",
         Manner::Quarrel => "Have it out",
+        Manner::Teach => "Show them how",
+        Manner::Learn => "Have it shown",
+    }
+}
+
+pub fn skill(skill: Skill) -> &'static str {
+    match skill {
+        Skill::Cooking => "Cooking",
+        Skill::Painting => "Painting",
+        Skill::Learning => "Learning",
+    }
+}
+
+/// What somebody wishes for: "to cook for a living".
+pub fn wish(world: &World, what: Wish) -> String {
+    match what {
+        Wish::Skill(Skill::Cooking, _) => "to be a really good cook".into(),
+        Wish::Skill(Skill::Painting, _) => "to be a really good painter".into(),
+        Wish::Skill(Skill::Learning, _) => "to be well read".into(),
+        Wish::Post(line, grade) => {
+            let title = line.titles()[usize::from(grade).min(3)].to_lowercase();
+            let head = title.starts_with("head") || title.starts_with("second");
+            format!("to be {} {title}", if head { "the" } else { "a" })
+        }
+        Wish::Room => "a fine room of their own".into(),
+        Wish::Show => "a wall of their own pictures".into(),
+        Wish::Table => "good dinners with everybody".into(),
+        Wish::Friend(other) => {
+            let name = world.person(other).map_or("somebody", |p| &p.name);
+            format!("to be close to {name}")
+        }
+    }
+}
+
+/// What the wish needs next.
+pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
+    let Some(wished) = person.wish else {
+        return "nothing in particular".into();
+    };
+    let (has, of) = world.progress(id, person, &wished);
+    match wished.what {
+        Wish::Skill(what, _) => format!("{} {has} of {of}", skill(what).to_lowercase()),
+        Wish::Post(line, _) => match &person.job {
+            Some(job) if job.line == line => match job.next() {
+                Some((Some(what), asks)) if person.skill(what) < asks => format!(
+                    "{} {} of {asks}, and good days",
+                    skill(what).to_lowercase(),
+                    person.skill(what)
+                ),
+                _ => format!("good days at work: {} of 100", job.standing),
+            },
+            _ => match line.skill() {
+                Some(what) if person.skill(what) < ENTRY => {
+                    format!("{} {ENTRY} to be taken on", skill(what).to_lowercase())
+                }
+                _ => "to begin there: see Work".into(),
+            },
+        },
+        Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
+        Wish::Show => format!("{has} of {PICTURES} hang here, quality {GOOD} or more"),
+        Wish::Table => format!("{has} of {DINNERS}: all in one room, quality {GOOD}"),
+        Wish::Friend(_) => format!("both think well of each other: {has} of {CLOSE}"),
+    }
+}
+
+/// What somebody remembers another for.
+pub fn deed(deed: Deed) -> &'static str {
+    match deed {
+        Deed::TalkedWell => "good talks",
+        Deed::TalkedBadly => "a bad talk",
+        Deed::CookedWell => "cooks well for them",
+        Deed::CookedBadly => "cooks badly",
+        Deed::LeftDishes => "left the dishes",
+        Deed::Woke => "woke them up",
+        Deed::Taught => "showed them something",
+        Deed::Nothing => "seldom together now",
+    }
+}
+
+fn mark(mark: Mark) -> &'static str {
+    match mark {
+        Mark::OnTime => "on time",
+        Mark::Late => "late",
+        Mark::Rested => "rested",
+        Mark::Tired => "tired",
+        Mark::Cheerful => "cheerful",
+        Mark::Low => "in low spirits",
+        Mark::Able => "able",
+        Mark::Unable => "knows too little",
+        Mark::LongDay => "a long day",
+        Mark::ShortDay => "a short day",
+        Mark::Missed => "did not come",
+    }
+}
+
+/// How the last day at work counted, what went badly first.
+pub fn marks(marks: &[(Mark, i8)]) -> String {
+    if marks.is_empty() {
+        return "No day there yet".into();
+    }
+    let mut all = marks.to_vec();
+    all.sort_by_key(|&(_, by)| by);
+    let sum: i32 = all.iter().map(|&(_, by)| i32::from(by)).sum();
+    let each: Vec<&str> = all.iter().map(|&(one, _)| mark(one)).collect();
+    format!("{sum:+}: {}", each.join(", "))
+}
+
+pub fn hours(hours: Hours) -> &'static str {
+    match hours {
+        Hours::Short => "Work short days",
+        Hours::Full => "Work full days",
+        Hours::Long => "Work long days",
+    }
+}
+
+pub fn line(line: Line) -> &'static str {
+    match line {
+        Line::Archive => "Go to the archive",
+        Line::Kitchen => "Go to a canteen kitchen",
+        Line::Signs => "Go to a sign workshop",
+        Line::Buses => "Go to the buses",
+    }
+}
+
+pub fn fare(fare: Fare) -> &'static str {
+    match fare {
+        Fare::Plain => "Plain",
+        Fare::Good => "Good",
+        Fare::Fine => "Fine",
+    }
+}
+
+/// How good something made is.
+pub fn quality(quality: i32) -> &'static str {
+    match quality {
+        ..38 => "poor",
+        38..58 => "plain",
+        58..78 => "good",
+        _ => "very good",
     }
 }
 
@@ -88,7 +240,6 @@ pub fn setback(because: Setback) -> &'static str {
         Setback::NoStove => "there is no stove",
         Setback::NoFridge => "there is no fridge",
         Setback::NoSink => "there is no sink",
-        Setback::NoMoney => "there is no money for it",
         Setback::NotNow => "it is a bad moment",
         Setback::Pressing => "something was more pressing",
         Setback::Cancelled => "it was called off",
@@ -122,6 +273,8 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
                 Manner::Joke => format!("joke with {name}"),
                 Manner::Listen => format!("ask how {name} is"),
                 Manner::Quarrel => format!("have it out with {name}"),
+                Manner::Teach => format!("show {name} something"),
+                Manner::Learn => format!("learn from {name}"),
             }
         }
         Activity::Work => "go to work".into(),
@@ -201,6 +354,8 @@ pub fn doing(world: &World, person: &Person) -> String {
                 Manner::Joke => format!("Joking with {name}"),
                 Manner::Listen => format!("Asking how {name} is"),
                 Manner::Chat => format!("Chatting with {name}"),
+                Manner::Teach => format!("Showing {name} something"),
+                Manner::Learn => format!("Learning from {name}"),
             }
         }
         Activity::Work => "Leaving for work".into(),
@@ -326,7 +481,14 @@ pub fn home_trouble(world: &World, lot: LotId, trouble: &Trouble) -> String {
 
 pub fn thing(kind: &ThingKind) -> String {
     match kind {
-        ThingKind::Meal { portions, .. } => format!("A cooked meal, {portions} left"),
+        ThingKind::Meal {
+            portions,
+            quality: good,
+            ..
+        } => {
+            let good = upper(quality(i32::from(*good)));
+            format!("{good} cooking, {portions} left")
+        }
         ThingKind::Helping { .. } => "Somebody's plate".into(),
         ThingKind::Dirty { .. } => "Dirty dishes".into(),
     }

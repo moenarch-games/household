@@ -36,7 +36,11 @@ block of the shape's size, so a thing whose model is missing or refused can stil
 - `offers`, at most 8. Each says what one does there: `verb` (what the player picks; without it only
   the game uses it as part of something larger, such as chopping), `doing` (the words on the card),
   `movement`, `minutes` from and to, `until` a need is met, `gives` (percent of a need in an hour, up
-  to 900 either way), `quality`, `places`, and `private`, `noise`, `asleep`, `skill`, `prop`, `earns`.
+  to 900 either way), `quality`, `places`, and `private`, `noise`, `asleep`, `skill`, `prop`, `earns`. `skill` is what doing it
+  teaches; `earns` is what comes of it, from a beginner and from a master, and with `keeps` it is hung
+  up at home instead of sold.
+- `made`: the kind that is hung up then. One in a catalogue, on a shape for the wall; nobody can buy
+  it.
 - `service` says what it counts as when somebody plans: `cold-store`, `worktop`, `hob` and so on. A
   person who cooks looks for a `hob`, not for the game's stove, so another maker's stove works at once.
 - Movements, needs, skills and props are the game's own lists. A thing cannot bring a new one yet.
@@ -68,6 +72,13 @@ A player's picture is the first thing that comes from outside.
   SHA-256 of the bytes. The bytes are kept beside the world, in an `Album`.
 - `PictureMeta::check_bytes` checks bytes that come from a file: JPEG, size, and that they have the id
   they claim. A household can have 12.
+
+## Things made in the game
+
+A painting is a piece of furniture like any other, with who made it and how good it is (`Object.made`)
+beside its kind. It moves with the home's file; its maker's name stays when the maker does not come
+along. If the household has pictures of the player's, one of them is its motif. The next things made
+at home can use the same field.
 
 ## What is missing before players can bring furniture
 

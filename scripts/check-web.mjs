@@ -172,13 +172,17 @@ try {
   const walled = await until("the wall", (s) => s.walls === before.walls + 2);
   check("a wall costs", walled.money < before.money);
 
-  const find = async (name) => {
+  // Opens the shelf a piece is on. Going through the shelves can take longer than a wait for what the press brings.
+  const seek = async (name) => {
     for (const { press: shelf } of (await state()).zones.filter((z) => /^Shelf\(Group/.test(z.press))) {
       await press(shelf);
-      const found = await until(name, (s) => zone(s, name), 6).catch(() => null);
-      if (found) return press(name);
+      if (await until(name, (s) => zone(s, name), 6).catch(() => null)) return;
     }
     throw new Error(`the catalogue has no ${name}`);
+  };
+  const find = async (name) => {
+    await seek(name);
+    return press(name);
   };
   await find(/^Tool\(Piece\(.*"plant"/);
   const [ax, ay] = await corner(9, deep - 1), [bx, by] = await corner(10, deep);
@@ -188,8 +192,9 @@ try {
   await until("the plant", (s) => s.objects.length === before.objects.length + 1);
 
   // Taking it up without a picture asks for one.
+  await seek(/^Tool\(Piece\(.*"rug.picture"/);
   const chooser = page.waitForEvent("filechooser", { timeout: 60_000 });
-  await find(/^Tool\(Piece\(.*"rug.picture"/);
+  await press(/^Tool\(Piece\(.*"rug.picture"/);
   await (await chooser).setFiles({ name: "stripes.png", mimeType: "image/png", buffer: stripes(320, 240) });
   await until("the picture", (s) => s.pictures === 1);
   const [cx, cy] = await corner(11, deep - 2);

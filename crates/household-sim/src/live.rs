@@ -5,12 +5,14 @@
 use crate::catalogue::{Kind, Movement, Need, Offer};
 use crate::errand::Next;
 use crate::grid::{Cell, Spot, length, unit};
-use crate::home::{At, HouseholdId, LotId, ObjectId, Thing, ThingId, ThingKind};
+use crate::home::{At, LotId, ObjectId, Thing, ThingId, ThingKind};
 use crate::person::{
-    DAY, DIRE, HOUR, LOW, MINUTE, Moment, PER_STEP, Person, PersonId, Shun, Trait, Whereabouts,
+    DAY, DIRE, Deed, FORGETS, HOUR, LOW, MINUTE, Moment, PER_STEP, Person, PersonId, Shun, Trait,
+    Whereabouts,
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
+use crate::work::Job;
 use crate::world::{Event, World};
 
 /// Millimetres somebody walks in a step.
@@ -111,9 +113,14 @@ impl World {
         if let Some(lot) = self.state.lots.get_mut(&lot)
             && let Some(thing) = lot.things.get_mut(&thing)
         {
+            let holder = match thing.at {
+                At::Hands(id) => Some(id),
+                _ => None,
+            };
             thing.at = at;
             if matches!(thing.kind, ThingKind::Helping { .. }) {
-                thing.kind = ThingKind::Dirty { pieces: 1 };
+                let by = holder;
+                thing.kind = ThingKind::Dirty { pieces: 1, by };
             }
         }
     }
@@ -230,7 +237,7 @@ impl World {
             return;
         };
         let spots = home.things.values().filter_map(|thing| match thing.kind {
-            ThingKind::Dirty { pieces } => {
+            ThingKind::Dirty { pieces, .. } => {
                 let spot = home.thing_spot(self.catalogue(), thing)?;
                 (plan.room(spot) == Some(room)).then_some(i32::from(pieces))
             }
@@ -276,6 +283,60 @@ impl World {
         }
     }
 
+    /// What changes slowly: once an hour the wish is looked at, once a night feelings settle and
+    /// what is not practised is forgotten.
+    pub(crate) fn hour_of_life(&mut self, id: PersonId, person: &mut Person) {
+        self.look_at_wish(id, person);
+        if self.state.step / HOUR % 24 != 4 {
+            return;
+        }
+        let today = self.day() as u32;
+        for practice in person.skills.values_mut() {
+            if today > practice.last + FORGETS {
+                let level = i32::from(practice.level);
+                // The more one knows, the more there is to forget.
+                practice.level = (level - 15 - level / 160).max(0) as i16;
+            }
+        }
+        let with: Vec<PersonId> = person.feelings.keys().copied().collect();
+        for other in with {
+            let Some(their) = self.state.people.get(&other) else {
+                continue;
+            };
+            let rests = 8 * person.alike(their);
+            let liking = person.liking(other);
+            let by = match liking - rests {
+                50.. => -2,
+                1..50 => -1,
+                0 => 0,
+                _ => 1,
+            };
+            if by < 0 {
+                person.like(other, by, 0);
+                if liking >= 40 && liking + by < 40 {
+                    person.remember(other, 0, Deed::Nothing);
+                }
+            } else {
+                person.like(other, by, 0);
+            }
+        }
+        // Whom one lives with colours every day.
+        let now = self.state.step;
+        let home = person.household;
+        let with = |world: &Self, wanted: &dyn Fn(i32) -> bool| {
+            let mut all = world.members(home).map(|(id, _)| id);
+            all.find(|other| *other != id && wanted(person.liking(*other)))
+        };
+        let friend = with(self, &|liking| liking >= crate::wish::CLOSE);
+        let enemy = with(self, &|liking| liking <= crate::person::SHUNNED);
+        if friend.is_some() {
+            person.feel(Moment::AmongFriends, friend, now);
+        }
+        if enemy.is_some() {
+            person.feel(Moment::BadBlood, enemy, now);
+        }
+    }
+
     // ---- work ----
 
     /// Minutes until somebody has to be at work today, if they still have to go.
@@ -294,10 +355,8 @@ impl World {
         };
         let going = person.queue.iter().any(|task| task.what == Activity::Work);
         if left < -120 {
-            person.worked = Some(self.day());
             person.queue.retain(|task| task.what != Activity::Work);
-            person.feel(Moment::MissedWork, None, now);
-            self.tell(Event::MissedWork(id));
+            self.miss_day(id, person);
         } else if left <= 25 && !going {
             self.stop(id, person);
             person.queue.retain(|task| task.by.is_some());
@@ -325,21 +384,24 @@ impl World {
                 person.needs.set(need, least);
             }
         }
-        if let Some(job) = &person.job {
-            let hours = i32::from(job.to.saturating_sub(job.from)) / 60;
-            let amount = hours * job.pay * (85 + person.mood() / 4) / 100;
-            if let Some(household) = self.state.households.get_mut(&person.household) {
-                household.money += amount;
-            }
+        if let Some(amount) = person.job.as_ref().map(Job::wage) {
+            self.earn(person.household, amount, false);
             person.feel(Moment::Paid, None, self.state.step);
             self.tell(Event::Paid { person: id, amount });
+            self.learn_at_work(id, person);
+            self.count_day(id, person);
         }
         self.tell(Event::CameHome(id));
     }
 
     pub(crate) fn leave_for_work(&mut self, id: PersonId, person: &mut Person, home: LotId) {
         let day = self.day();
-        let to = person.job.as_ref().map_or(0, |job| job.to);
+        let to = person.job.as_ref().map_or(0, Job::leaves);
+        let late = -self.due_at_work(person).unwrap_or(0);
+        let marks = Self::mark_day(person, late);
+        if let Some(job) = &mut person.job {
+            job.marks = marks;
+        }
         person.at = Whereabouts::Work {
             home,
             until: (day * DAY + u64::from(to) * MINUTE).max(self.state.step + HOUR),
@@ -799,7 +861,7 @@ impl World {
         }
         let plan = self.plan(home);
         let room = plan.room(person.spot);
-        let loud = self.others(home).any(|(_, other)| {
+        let loud = self.others(home).find(|(_, other)| {
             plan.room(other.spot) == room
                 && match other.queue.first().map(|task| &task.step) {
                     Some(Step::Walk { .. }) => true,
@@ -810,7 +872,11 @@ impl World {
                     _ => false,
                 }
         });
-        if loud && self.state.chance.percent(30) {
+        let loud = loud.map(|(other, _)| other);
+        if let Some(other) = loud
+            && self.state.chance.percent(30)
+        {
+            person.remember(other, -3, Deed::Woke);
             person.feel(Moment::Woken, None, self.state.step);
             self.tell(Event::Woken(id));
             return rested > 40;
@@ -871,17 +937,6 @@ impl World {
             lot.things.insert(id, Thing { kind, at });
         }
         id
-    }
-
-    pub(crate) fn spend(&mut self, household: HouseholdId, amount: i32) -> bool {
-        let Some(household) = self.state.households.get_mut(&household) else {
-            return false;
-        };
-        let enough = household.money >= amount;
-        if enough {
-            household.money -= amount;
-        }
-        enough
     }
 }
 

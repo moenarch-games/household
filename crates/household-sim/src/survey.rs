@@ -24,7 +24,7 @@ pub enum Trouble {
 }
 
 /// What everybody needs somewhere at home.
-const NEEDED: [Service; 7] = [
+pub(crate) const NEEDED: [Service; 7] = [
     Service::Bed,
     Service::Toilet,
     Service::Wash,

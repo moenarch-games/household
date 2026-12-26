@@ -17,11 +17,15 @@ mod live;
 pub mod person;
 pub mod picture;
 pub mod plan;
+pub mod purse;
+mod raise;
 pub mod save;
 pub mod starter;
 pub mod survey;
 pub mod task;
 pub mod watch;
+pub mod wish;
+pub mod work;
 pub mod world;
 
 pub use build::Build;

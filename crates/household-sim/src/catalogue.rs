@@ -210,6 +210,8 @@ pub struct Offer {
     pub prop: Option<Prop>,
     /// What a finished piece of work is sold for, at the least and at the most.
     pub earns: Option<(i32, i32)>,
+    /// What is made is hung up at home instead of sold.
+    pub keeps: bool,
 }
 
 /// The part a thing plays in an errand of several steps.
@@ -235,6 +237,12 @@ pub enum Service {
 pub enum Skill {
     Cooking,
     Painting,
+    /// What is in books.
+    Learning,
+}
+
+impl Skill {
+    pub const ALL: [Self; 3] = [Self::Cooking, Self::Painting, Self::Learning];
 }
 
 /// What somebody has in their hands.
@@ -265,6 +273,8 @@ pub struct Kind {
     pub offers: Vec<Offer>,
     /// It shows a picture of the player's.
     pub picture: bool,
+    /// People make it themselves; it cannot be bought.
+    pub made: bool,
 }
 
 impl Kind {
@@ -414,6 +424,8 @@ struct OfferText {
     skill: Option<Skill>,
     prop: Option<Prop>,
     earns: Option<(i32, i32)>,
+    #[serde(default)]
+    keeps: bool,
 }
 
 const fn hundred() -> i32 {
@@ -436,6 +448,8 @@ struct KindText {
     offers: Vec<OfferText>,
     #[serde(default)]
     picture: bool,
+    #[serde(default)]
+    made: bool,
 }
 
 #[derive(Deserialize)]
@@ -609,6 +623,7 @@ fn offer(text: OfferText, shape: &Shape) -> Result<Offer, String> {
         skill: text.skill,
         prop: text.prop,
         earns: text.earns,
+        keeps: text.keeps,
     })
 }
 
@@ -701,6 +716,7 @@ impl Catalogue {
             offers: offers.collect::<Result<_, _>>()?,
             shape,
             picture: text.picture,
+            made: text.made,
         })
     }
 
@@ -722,6 +738,12 @@ impl Catalogue {
     #[must_use]
     pub fn kind_of(&self, key: &Key) -> Option<&Kind> {
         self.kinds.get(key)
+    }
+
+    /// What a picture painted at home becomes.
+    #[must_use]
+    pub fn made(&self) -> Option<&Kind> {
+        self.kinds.values().find(|kind| kind.made)
     }
 
     #[must_use]

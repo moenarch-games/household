@@ -419,8 +419,8 @@ fn files_that_are_not_right_are_refused() {
             .map(|_| ())
             .unwrap_err()
     };
-    assert!(load(&text.replacen("\"version\":1", "\"version\":0", 1)).contains("no longer read"));
-    assert!(load(&text.replacen("\"version\":1", "\"version\":2", 1)).contains("newer"));
+    assert!(load(&text.replacen("\"version\":2", "\"version\":0", 1)).contains("never written"));
+    assert!(load(&text.replacen("\"version\":2", "\"version\":3", 1)).contains("newer"));
     assert!(load(&text[..text.len() / 2]).contains("no file"));
     assert!(load("{}").contains("no file"));
     assert!(load(&text.replace("\"size\":[16,13]", "\"size\":[16000,13]")).contains("damaged"));

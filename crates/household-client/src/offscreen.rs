@@ -39,13 +39,15 @@ pub struct Args {
     click: Option<Vec3>,
     bare: bool,
     open: Vec<String>,
+    /// Minutes that pass after somebody was told something.
+    after: u64,
     write: bool,
 }
 
 const USAGE: &str = "usage: household-client [--screenshot FILE [--at DAY:HOUR:MINUTE] [--until WORDS] \
     [--size WxH] [--look X,Y] [--distance M] [--turn DEGREES] [--pitch DEGREES] [--select NAME] \
-    [--tell WORDS]... [--walls cut|up|down] [--file PICTURE|HOME]... [--hang X,Y] [--wall X,Y:X,Y] [--hold KIND:X,Y] \
-    [--click X,Y,Z] [--open help|files]... [--no-panels] [--write-home]]";
+    [--tell WORDS]... [--after MINUTES] [--walls cut|up|down] [--file PICTURE|HOME]... [--hang X,Y] [--wall X,Y:X,Y] [--hold KIND:X,Y] \
+    [--click X,Y,Z] [--open help|files|purse|life|work]... [--no-panels] [--write-home]]";
 
 fn list(text: &str) -> Option<Vec<f32>> {
     text.split(',').map(|part| part.parse().ok()).collect()
@@ -122,6 +124,7 @@ impl Args {
                 self.hold = Some((kind.into(), pair(at)?));
             }
             "--click" => self.click = Some(Vec3::from(<[f32; 3]>::try_from(list(value)?).ok()?)),
+            "--after" => self.after = value.parse().ok()?,
             "--open" => self.open.push(value.into()),
             _ => return None,
         }
@@ -202,7 +205,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         game.tell_in_words(words)?;
     }
     if !args.tell.is_empty() {
-        (0..3 * MINUTE).for_each(|_| game.sim().step());
+        (0..(3 + args.after) * MINUTE).for_each(|_| game.sim().step());
     }
     game.set_walls(args.walls.unwrap_or(Walls::Cut));
     game.pose(look, args.distance, args.turn, args.pitch);
@@ -244,6 +247,12 @@ pub fn run(args: &Args) -> Result<(), String> {
         match panel.as_str() {
             "help" => game.pressed(Press::Help),
             "files" => game.pressed(Press::Files),
+            "purse" => game.pressed(Press::Purse),
+            "life" => game.pressed(Press::Life(true)),
+            "work" => {
+                let id = game.selected().ok_or("--open work needs --select")?;
+                game.pressed(Press::Work(id));
+            }
             _ => return Err(USAGE.into()),
         }
     }

@@ -1,0 +1,295 @@
+//! What somebody wants for themselves. It takes weeks, asks for time, money, room or the others,
+//! and what one of them wants stands in the way of what another does.
+
+use crate::catalogue::Skill;
+use crate::home::{HouseholdId, ObjectId};
+use crate::person::{DAY, HOUR, Moment, Person, PersonId, Trait};
+use crate::work::{GRADES, Line};
+use crate::world::{Event, World};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Wish {
+    /// To be good at something.
+    Skill(Skill, u8),
+    /// To get to a step in a line of work.
+    Post(Line, u8),
+    /// A room of their own to sleep in, and a pleasant one.
+    Room,
+    /// To have a wall of good pictures they painted themselves.
+    Show,
+    /// Good dinners with everybody at the table.
+    Table,
+    /// To be close to somebody.
+    Friend(PersonId),
+}
+
+/// A wish and how far it has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wished {
+    pub what: Wish,
+    pub since: u64,
+    /// Dinners so far, and the day of the last.
+    pub count: u8,
+    pub last: u32,
+    /// The farthest it has come, in percent, and the step it last came farther.
+    pub best: i16,
+    pub moved: u64,
+}
+
+/// A wish that came true, and the day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Met {
+    pub what: Wish,
+    pub day: u32,
+}
+
+pub const DINNERS: u8 = 8;
+pub const PICTURES: i32 = 5;
+/// How good a dinner or a picture has to be.
+pub const GOOD: i16 = 60;
+/// How charming a room of one's own is to be.
+pub const CHARM: i32 = 12;
+/// How close friends are.
+pub const CLOSE: i32 = 70;
+/// Days without getting anywhere until it hurts, and until it is given up.
+const STUCK: u64 = 6;
+const GIVES_UP: u64 = 24;
+/// Wishes that are remembered.
+pub const REMEMBERED: usize = 24;
+
+impl Wished {
+    #[must_use]
+    pub fn new(what: Wish, now: u64) -> Self {
+        Self {
+            what,
+            since: now,
+            count: 0,
+            last: u32::MAX,
+            best: 0,
+            moved: now,
+        }
+    }
+}
+
+impl World {
+    /// How far somebody's wish has come and how far it has to: in points of a skill, pictures,
+    /// dinners and the like.
+    #[must_use]
+    pub fn progress(&self, id: PersonId, person: &Person, wished: &Wished) -> (i32, i32) {
+        match wished.what {
+            Wish::Skill(skill, to) => (person.skill(skill), i32::from(to)),
+            Wish::Post(line, grade) => {
+                let job = person.job.as_ref().filter(|job| job.line == line);
+                let Some(job) = job else {
+                    // On the way there one learns the trade.
+                    let skill = line.skill().map_or(0, |skill| person.skill(skill));
+                    return (
+                        skill.min(crate::work::ENTRY) / 2,
+                        10 + 100 * i32::from(grade),
+                    );
+                };
+                let there = if job.grade >= grade {
+                    100 * i32::from(grade)
+                } else {
+                    100 * i32::from(job.grade) + i32::from(job.standing) * 99 / 100
+                };
+                (10 + there, 10 + 100 * i32::from(grade))
+            }
+            Wish::Room => {
+                let own = self.own_room(id, person);
+                own.map_or((0, 10), |charm| (5 + charm.min(CHARM) * 5 / CHARM, 10))
+            }
+            Wish::Show => (self.shown(id, person).min(PICTURES), PICTURES),
+            Wish::Table => (i32::from(wished.count), i32::from(DINNERS)),
+            Wish::Friend(other) => {
+                let back = self.person(other).map_or(0, |other| other.liking(id));
+                (person.liking(other).min(back).clamp(0, CLOSE), CLOSE)
+            }
+        }
+    }
+
+    /// The charm of the closed room somebody sleeps in, if nobody else does.
+    fn own_room(&self, id: PersonId, person: &Person) -> Option<i32> {
+        let home = self.home_of(person.household)?;
+        let (lot, plan) = (self.lot(home)?, self.plan(home));
+        let room_of = |bed: ObjectId| plan.room_at(lot.objects.get(&bed)?.cell.tile());
+        let room = room_of(person.bed?)?;
+        let theirs = self
+            .members(person.household)
+            .filter(|(other, _)| *other != id)
+            .all(|(_, other)| other.bed.and_then(room_of) != Some(room));
+        (theirs && !plan.rooms[room].outdoors).then_some(plan.rooms[room].charm)
+    }
+
+    /// Good pictures of somebody's own that hang in their home.
+    fn shown(&self, id: PersonId, person: &Person) -> i32 {
+        let lot = self.home_of(person.household).and_then(|lot| self.lot(lot));
+        let objects = lot.into_iter().flat_map(|lot| lot.objects.values());
+        let theirs = objects.filter_map(|object| object.made.as_ref());
+        theirs
+            .filter(|made| made.by == id && made.quality >= GOOD)
+            .count() as i32
+    }
+
+    /// The skill somebody wants or needs to have more of.
+    #[must_use]
+    pub fn strives_for(&self, person: &Person, skill: Skill) -> bool {
+        let wish = person.wish.is_some_and(|wished| match wished.what {
+            Wish::Skill(s, _) => s == skill,
+            Wish::Post(line, _) => line.skill() == Some(skill),
+            Wish::Show => skill == Skill::Painting,
+            Wish::Table => skill == Skill::Cooking && person.skill(skill) < 60,
+            Wish::Room | Wish::Friend(_) => false,
+        });
+        let work = person.job.as_ref().is_some_and(|job| {
+            job.line.skill() == Some(skill) && person.skill(skill) < job.line.asks(job.grade) + 5
+        });
+        wish || work
+    }
+
+    /// Once an hour: has somebody come farther with what they want?
+    pub(crate) fn look_at_wish(&mut self, id: PersonId, person: &mut Person) {
+        let now = self.state.step;
+        let Some(mut wished) = person.wish else {
+            person.wish = self
+                .next_wish(id, person)
+                .map(|what| Wished::new(what, now));
+            return;
+        };
+        let (has, of) = self.progress(id, person, &wished);
+        let percent = (has * 100 / of.max(1)).clamp(0, 100) as i16;
+        if has >= of {
+            person.wish = None;
+            if person.met.len() >= REMEMBERED {
+                person.met.remove(0);
+            }
+            person.met.push(Met {
+                what: wished.what,
+                day: (now / DAY) as u32,
+            });
+            person.felt.retain(|felt| felt.what != Moment::Stuck);
+            person.feel(Moment::Fulfilled, None, now);
+            // Whoever is fond of them is glad with them.
+            for other in self.state.people.values_mut() {
+                if other.household == person.household && other.liking(id) >= 40 {
+                    other.feel(Moment::GladFor, Some(id), now);
+                }
+            }
+            self.tell(Event::Fulfilled {
+                person: id,
+                wish: wished.what,
+            });
+            return;
+        }
+        if percent >= wished.best + 3 {
+            // The first look only finds out where they stand.
+            if wished.since != wished.moved || wished.best > 0 {
+                person.felt.retain(|felt| felt.what != Moment::Stuck);
+                person.feel(Moment::Farther, None, now);
+            }
+            (wished.best, wished.moved) = (percent, now);
+        } else if now >= wished.moved + GIVES_UP * DAY {
+            person.wish = None;
+            self.tell(Event::GaveUpWish {
+                person: id,
+                wish: wished.what,
+            });
+            return;
+        } else if now >= wished.moved + STUCK * DAY && (now / HOUR).is_multiple_of(24) {
+            person.feel(Moment::Stuck, None, now);
+        }
+        person.wish = Some(wished);
+    }
+
+    /// What somebody comes to want, by what they are like and what they lack.
+    fn next_wish(&mut self, id: PersonId, person: &Person) -> Option<Wish> {
+        let mut all: Vec<(Wish, i32)> = Vec::new();
+        let is = |one: Trait, weight: i32| if person.is(one) { weight } else { 0 };
+        for skill in Skill::ALL {
+            let weight = 1 + match skill {
+                Skill::Cooking => is(Trait::Gourmand, 4),
+                Skill::Painting => is(Trait::Creative, 5),
+                Skill::Learning => is(Trait::Bookish, 5),
+            };
+            let to = (person.skill(skill) + 35).min(90);
+            if person.skill(skill) < 70 {
+                all.push((Wish::Skill(skill, to as u8), weight));
+            }
+        }
+        if let Some(job) = &person.job
+            && usize::from(job.grade) + 1 < GRADES
+        {
+            let weight = 3 + is(Trait::Restless, 2) + is(Trait::EarlyRiser, 1);
+            all.push((Wish::Post(job.line, job.grade + 1), weight));
+        }
+        for (line, one) in [
+            (Line::Kitchen, Trait::Gourmand),
+            (Line::Signs, Trait::Creative),
+            (Line::Archive, Trait::Bookish),
+        ] {
+            if person.job.as_ref().is_none_or(|job| job.line != line) {
+                all.push((Wish::Post(line, 1), is(one, 3)));
+            }
+        }
+        let others: Vec<PersonId> = (self.members(person.household))
+            .filter(|(other, _)| *other != id)
+            .map(|(other, _)| other)
+            .collect();
+        if !others.is_empty() {
+            let own = self.own_room(id, person).is_some_and(|c| c >= CHARM);
+            if !own {
+                all.push((Wish::Room, 2 + is(Trait::Reserved, 4)));
+            }
+            let weight = 1 + is(Trait::Gourmand, 3) + is(Trait::Sociable, 3);
+            all.push((Wish::Table, weight));
+            for other in others {
+                if (-60..CLOSE - 25).contains(&person.liking(other)) {
+                    all.push((Wish::Friend(other), 1 + is(Trait::Sociable, 3)));
+                }
+            }
+        }
+        let home = self.home_of(person.household).and_then(|lot| self.lot(lot));
+        let easel = home.is_some_and(|lot| {
+            let mut all = lot.furniture(self.catalogue());
+            all.any(|(_, _, kind)| kind.offers.iter().any(|offer| offer.keeps))
+        });
+        if easel && self.shown(id, person) < PICTURES {
+            let weight = is(Trait::Creative, 5) + person.skill(Skill::Painting) / 25;
+            all.push((Wish::Show, weight));
+        }
+        // Nobody wants the same twice running.
+        let before = person
+            .met
+            .last()
+            .map(|met| std::mem::discriminant(&met.what));
+        all.retain(|(wish, _)| before != Some(std::mem::discriminant(wish)));
+        let sum: i32 = all.iter().map(|&(_, weight)| weight).sum();
+        let mut drawn = self.state.chance.below(sum);
+        all.into_iter().find_map(|(wish, weight)| {
+            drawn -= weight;
+            (drawn < 0).then_some(wish)
+        })
+    }
+
+    /// Everybody of a household has sat down to the same meal: those who wished for that count it.
+    pub(crate) fn dine(&mut self, household: HouseholdId, eater: &mut Person, quality: i16) {
+        let (now, day) = (self.state.step, self.day() as u32);
+        let note = |person: &mut Person| {
+            person.feel(Moment::AteTogether, None, now);
+            if let Some(wished) = &mut person.wish
+                && wished.what == Wish::Table
+                && wished.last != day
+                && quality >= GOOD
+            {
+                (wished.count, wished.last) = (wished.count + 1, day);
+            }
+        };
+        note(eater);
+        for person in self.state.people.values_mut() {
+            if person.household == household {
+                note(person);
+            }
+        }
+    }
+}

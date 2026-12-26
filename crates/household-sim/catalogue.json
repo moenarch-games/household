@@ -65,13 +65,14 @@
       {"verb": "Freshen up", "service": "wash", "doing": "freshening up", "movement": "rinse", "minutes": [4, 7], "quality": 40, "gives": {"wash": 170}}
     ]},
     {"key": "bookshelf", "name": "Bookshelf", "blurb": "Read in any seat; better in a good one.", "group": "Living", "price": 240, "charm": 2, "offers": [
-      {"verb": "Read a book", "service": "books", "doing": "reading", "from": "seat", "movement": "sit-read", "minutes": [30, 100], "until": "fun", "quality": 80, "prop": "book", "gives": {"fun": 34, "ease": 30}}
+      {"verb": "Read a book", "service": "books", "doing": "reading", "from": "seat", "movement": "sit-read", "minutes": [30, 100], "until": "fun", "quality": 80, "skill": "learning", "prop": "book", "gives": {"fun": 34, "ease": 30}}
     ]},
     {"key": "television", "name": "Television", "blurb": "Best from a seat that looks at it.", "group": "Living", "price": 390, "offers": [
       {"verb": "Watch something", "service": "show", "doing": "watching television", "from": "facing", "movement": "sit-watch", "minutes": [30, 120], "until": "fun", "quality": 85, "noise": true, "gives": {"fun": 38, "ease": 25, "company": 12}}
     ]},
-    {"key": "easel", "name": "Easel", "blurb": "Finished pictures are sold; the good ones for more.", "group": "Living", "price": 210, "charm": 1, "offers": [
-      {"verb": "Paint a picture", "doing": "painting", "movement": "paint", "minutes": [60, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 70], "gives": {"fun": 36, "ease": -5}}
+    {"key": "easel", "name": "Easel", "blurb": "Pictures to sell or to hang up here; better ones with practice.", "group": "Living", "price": 210, "charm": 1, "offers": [
+      {"verb": "Paint a picture to sell", "doing": "painting", "movement": "paint", "minutes": [80, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 90], "gives": {"fun": 36, "ease": -5}},
+      {"verb": "Paint a picture to hang up", "doing": "painting for the home", "movement": "paint", "minutes": [80, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 90], "keeps": true, "gives": {"fun": 36, "ease": -5}}
     ]},
     {"key": "plant", "name": "Rubber plant", "blurb": "Asks for little and looks well.", "group": "Living", "price": 45, "charm": 3, "offers": [
       {"verb": "Water it", "doing": "watering the plant", "movement": "water", "minutes": [4, 6], "quality": 40, "prop": "can", "gives": {"fun": 30}}
@@ -81,6 +82,7 @@
     {"key": "rug", "name": "Woven rug", "blurb": "Warm underfoot.", "group": "Decoration", "price": 110, "charm": 3},
     {"key": "rug.picture", "name": "Rug with your picture", "blurb": "Woven from a picture of your own.", "group": "Your own", "price": 140, "charm": 3, "picture": true},
     {"key": "picture", "name": "Your picture, framed", "blurb": "Hang a picture of your own on a wall.", "group": "Your own", "price": 60, "charm": 4, "picture": true},
+    {"key": "painting", "model": "picture", "name": "Painting", "blurb": "Painted in this house.", "group": "Your own", "price": 0, "made": true},
     {"key": "door", "name": "Inner door", "blurb": "Closes a room off.", "group": "Openings", "price": 90},
     {"key": "door.front", "name": "Front door", "blurb": "Glazed at the top.", "group": "Openings", "price": 160},
     {"key": "window", "name": "Window", "blurb": "Lets the sun in.", "group": "Openings", "price": 110},

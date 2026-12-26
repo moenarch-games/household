@@ -19,10 +19,21 @@ pub enum Manner {
     Listen,
     /// Has it out.
     Quarrel,
+    /// Shows them what one is better at.
+    Teach,
+    /// Has it shown by them.
+    Learn,
 }
 
 impl Manner {
-    pub const ALL: [Self; 4] = [Self::Chat, Self::Joke, Self::Listen, Self::Quarrel];
+    pub const ALL: [Self; 6] = [
+        Self::Chat,
+        Self::Joke,
+        Self::Listen,
+        Self::Teach,
+        Self::Learn,
+        Self::Quarrel,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,7 +146,6 @@ pub enum Setback {
     NoStove,
     NoFridge,
     NoSink,
-    NoMoney,
     /// The other one is out, asleep or busy.
     NotNow,
     /// Something more pressing came up.

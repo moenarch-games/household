@@ -6,7 +6,8 @@ use household_sim::grid::Spot;
 use household_sim::home::{LotId, ObjectId, Switch, ThingId, ThingKind};
 use household_sim::person::PersonId;
 use household_sim::task::{Activity, Manner};
-use household_sim::world::World;
+use household_sim::work::{Hours, Line};
+use household_sim::world::{Command, Refusal, World};
 
 /// What is under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +24,9 @@ pub enum Deed {
     Tell(Activity),
     Lamp(ObjectId, Switch),
     Select(PersonId),
+    Ask(Command),
+    /// Everybody at home comes to this meal.
+    Call(ThingId),
 }
 
 /// A choice: what it is called, a remark, and what it does.
@@ -33,7 +37,13 @@ pub fn title(sim: &World, lot: LotId, hit: Hit) -> String {
         Hit::Person(id) => sim.person(id).map_or(String::new(), |p| p.name.clone()),
         Hit::Object(id) => {
             let found = sim.lot(lot).and_then(|l| l.object(sim.catalogue(), id));
-            found.map_or(String::new(), |(_, kind)| kind.name.clone())
+            found.map_or(String::new(), |(object, kind)| match &object.made {
+                Some(made) => {
+                    let good = words::quality(i32::from(made.quality));
+                    format!("{} by {}, {good}", kind.name, made.name)
+                }
+                None => kind.name.clone(),
+            })
         }
         Hit::Thing(id) => {
             let thing = sim.lot(lot).and_then(|l| l.things.get(&id));
@@ -56,13 +66,85 @@ fn remark(kind: &Kind, offer: usize) -> String {
     let mut words = most.map_or(String::new(), |need| {
         format!("for {}", words::need(need).to_lowercase())
     });
+    if let Some(skill) = offer.skill {
+        words = format!("{words}, {}", words::skill(skill).to_lowercase());
+    }
     if offer.earns.is_some() {
-        words = "can be sold when it is done".into();
+        words = if offer.keeps {
+            "goes to the nearest free wall".into()
+        } else {
+            "the street pays less for each more".into()
+        };
     }
     if offer.private {
         words.push_str(", alone");
     }
     words
+}
+
+/// What one of two would show the other.
+fn lesson(sim: &World, teacher: Option<PersonId>, learner: Option<PersonId>) -> &'static str {
+    let of = |id: Option<PersonId>| sim.person(id?);
+    let both = of(teacher).zip(of(learner));
+    let skill = both.and_then(|(teacher, learner)| sim.lesson(teacher, learner));
+    match skill {
+        Some(household_sim::catalogue::Skill::Cooking) => "cooking; quicker than alone",
+        Some(household_sim::catalogue::Skill::Painting) => "painting; quicker than alone",
+        Some(household_sim::catalogue::Skill::Learning) => "what is in the books",
+        None => "",
+    }
+}
+
+/// What can be changed about somebody's work.
+pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
+    let mut all: Vec<Offered> = Vec::new();
+    let Some(person) = sim.person(id) else {
+        return all;
+    };
+    if let Some(job) = &person.job {
+        for hours in Hours::ALL.into_iter().filter(|&hours| hours != job.hours) {
+            let mut then = job.clone();
+            then.hours = hours;
+            let counts = match hours {
+                Hours::Long => ", counts for them",
+                Hours::Short => ", counts against them",
+                Hours::Full => "",
+            };
+            let until = words::clock(u64::from(then.leaves()));
+            let note = format!("until {until}, ${} a week{counts}", then.weekly());
+            let ask = Command::Hours { person: id, hours };
+            all.push((words::hours(hours).into(), note, Deed::Ask(ask)));
+        }
+    }
+    let here = person.job.as_ref().map(|job| job.line);
+    for line in Line::ALL.into_iter().filter(|&line| Some(line) != here) {
+        let job = household_sim::work::Job::new(line, 0);
+        let asks = match (line.skill(), sim.may_take(person, line)) {
+            (Some(skill), Err(_)) => format!(
+                "asks for {} {}",
+                words::skill(skill).to_lowercase(),
+                household_sim::work::ENTRY
+            ),
+            _ => format!(
+                "as {}, ${} a week",
+                job.title().to_lowercase(),
+                job.weekly()
+            ),
+        };
+        let hours = format!("{}–{}", job.from / 60, job.leaves() / 60);
+        let ask = Command::TakeJob { person: id, line };
+        let note = format!("{asks}, {hours}");
+        all.push((words::line(line).into(), note, Deed::Ask(ask)));
+    }
+    if person.job.is_some() {
+        let note = "to have the days free".to_owned();
+        all.push((
+            "Give up work".into(),
+            note,
+            Deed::Ask(Command::GiveUpJob(id)),
+        ));
+    }
+    all
 }
 
 /// Everything `person` can do there.
@@ -156,6 +238,8 @@ pub fn choices(sim: &World, lot: LotId, person: Option<PersonId>, hit: Hit) -> V
                     Manner::Joke => "best when they are in a good mood",
                     Manner::Listen => "slow, but it mends things",
                     Manner::Quarrel => "about what is wrong between them",
+                    Manner::Teach => lesson(sim, person, Some(with)),
+                    Manner::Learn => lesson(sim, Some(with), person),
                 };
                 tell(
                     words::manner(manner),
@@ -167,9 +251,24 @@ pub fn choices(sim: &World, lot: LotId, person: Option<PersonId>, hit: Hit) -> V
         Hit::Floor(to) => tell("Go here", String::new(), Activity::Go { to }),
     }
     all.retain(|(_, _, deed)| match deed {
-        Deed::Tell(what) => person.is_some_and(|person| sim.can(person, what).is_ok()),
+        // What only the other's liking stands in the way of is shown, and refused with the reason.
+        Deed::Tell(what) => person.is_some_and(|person| {
+            matches!(sim.can(person, what), Ok(()) | Err(Refusal::Unwilling))
+        }),
         _ => true,
     });
+    let pot = |id: &ThingId| {
+        let kind = home.and_then(|l| l.things.get(id)).map(|thing| &thing.kind);
+        matches!(kind, Some(ThingKind::Meal { portions, .. }) if *portions > 1)
+    };
+    let call = all.iter().find_map(|(_, _, deed)| match deed {
+        Deed::Tell(Activity::Eat { meal }) if pot(meal) => Some(*meal),
+        _ => None,
+    });
+    if let Some(meal) = call {
+        let note = "a dinner together does them all good".to_owned();
+        all.insert(0, ("Call everybody to eat".into(), note, Deed::Call(meal)));
+    }
     if let Hit::Person(id) = hit {
         all.push(("See how they are".into(), String::new(), Deed::Select(id)));
     }

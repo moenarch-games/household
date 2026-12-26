@@ -192,6 +192,8 @@ pub struct Stage {
     marks: Vec<Drawn>,
     marks_of: Vec<Mark>,
     pictures: BTreeMap<PictureId, (TextureId, MaterialId)>,
+    /// What people here painted.
+    paintings: BTreeMap<ObjectId, (TextureId, MaterialId)>,
 }
 
 /// Whether a wall is lowered: something indoors lies behind it, seen from the camera.
@@ -248,6 +250,7 @@ impl Stage {
             marks: Vec::new(),
             marks_of: Vec::new(),
             pictures: BTreeMap::new(),
+            paintings: BTreeMap::new(),
         }
     }
 
@@ -267,7 +270,9 @@ impl Stage {
         (self.built, self.garden_of) = (None, None);
         self.things_of.clear();
         self.marks_of.clear();
-        for (texture, material) in std::mem::take(&mut self.pictures).into_values() {
+        let pictures = std::mem::take(&mut self.pictures).into_values();
+        for (texture, material) in pictures.chain(std::mem::take(&mut self.paintings).into_values())
+        {
             world.remove_material(material);
             world.remove_texture(texture);
         }
@@ -365,6 +370,12 @@ impl Stage {
                 linear(finish.colour),
             );
         }
+        let gone = |id: &ObjectId| !lot.objects.contains_key(id);
+        let gone: Vec<ObjectId> = self.paintings.keys().copied().filter(gone).collect();
+        for (texture, material) in gone.iter().filter_map(|id| self.paintings.remove(id)) {
+            world.remove_material(material);
+            world.remove_texture(texture);
+        }
         self.tufts(world, lot);
         for (&edge, wall) in &lot.walls {
             self.wall(world, view, lot, plan, edge, wall);
@@ -388,7 +399,11 @@ impl Stage {
             let place = Mat4::from_translation(metres(object.middle(kind))) * turned(object.turn);
             let picture = object
                 .picture
-                .and_then(|id| self.picture(world, view.album, id));
+                .and_then(|id| self.picture(world, view.album, id))
+                .or_else(|| {
+                    let made = object.made.as_ref()?;
+                    Some(self.painting(world, id, i32::from(made.quality)))
+                });
             for layer in self.models.look(world, kind.shape.model.as_str()) {
                 let mut layer = layer;
                 if let Some(picture) = picture.filter(|_| self.models.is_picture(layer.material)) {
@@ -444,6 +459,20 @@ impl Stage {
         });
         self.pictures.insert(id, (texture, material));
         Some(material)
+    }
+
+    /// The material of something painted here, which nobody has a picture of.
+    fn painting(&mut self, world: &mut World, id: ObjectId, quality: i32) -> MaterialId {
+        if let Some((_, material)) = self.paintings.get(&id) {
+            return *material;
+        }
+        let texture = world.add_texture(&crate::picture::painted(id.0, quality));
+        let material = world.add_material(&StandardMaterial {
+            base_color_texture: Some(texture),
+            ..crate::models::plain([1.0; 3], 0.85)
+        });
+        self.paintings.insert(id, (texture, material));
+        material
     }
 
     fn wall(

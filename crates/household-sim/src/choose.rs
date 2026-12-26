@@ -5,9 +5,10 @@
 use crate::catalogue::{Need, Offer, Service, Skill, Whence};
 use crate::errand::{KEEPS, Seats};
 use crate::home::{LotId, ThingId, ThingKind};
-use crate::person::{HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait};
+use crate::person::{HOUR, LOW, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
 use crate::plan::Reach;
 use crate::task::{Activity, Manner, Why};
+use crate::wish::Wish;
 use crate::world::World;
 
 /// Something one could do, and how much speaks for it.
@@ -109,6 +110,13 @@ impl World {
                     };
                     // Whoever has a bed does not sleep on the sofa.
                     idea = idea * offer.quality / 100;
+                    // One's own bed rather than another's.
+                    let used = |(_, other): (PersonId, &Person)| other.bed == Some(object);
+                    if person.bed == Some(object) {
+                        idea = idea * 5 / 4;
+                    } else if self.members(person.household).any(used) {
+                        idea = idea * 3 / 4;
+                    }
                 }
                 idea = idea * self.liking(person, offer) / 100;
                 ideas.push(Idea {
@@ -203,6 +211,24 @@ impl World {
                 }
                 / 100;
         }
+        // One paints for the home when one wants to have one's pictures there.
+        let shows = person.wish.is_some_and(|wished| wished.what == Wish::Show);
+        let good = person.skill(Skill::Painting) >= 45;
+        if offer.keeps != (shows && good) && offer.earns.is_some() {
+            return 0;
+        }
+        if let Some(skill) = offer.skill
+            && self.strives_for(person, skill)
+        {
+            let today = self.day() as u32;
+            let practice = person.skills.get(&skill);
+            // Whoever has done enough of it today does something else.
+            percent = if practice.is_some_and(|practice| practice.is_tired(today)) {
+                percent * 3 / 4
+            } else {
+                percent * 3 / 2
+            };
+        }
         if creative && !person.is(Trait::Creative) {
             percent = percent * (55 + person.skill(Skill::Painting) / 2) / 100;
         }
@@ -225,6 +251,7 @@ impl World {
                 portions,
                 quality,
                 since,
+                ..
             } = thing.kind
             else {
                 continue;
@@ -250,8 +277,6 @@ impl World {
                 worth: worth(value, 24, far) * taste / 100,
             });
         }
-        let household = self.state.households.get(&person.household);
-        let money = household.map_or(0, |h| h.money);
         let cooking = self.others(home).any(|(_, other)| {
             let mut queue = other.queue.iter();
             queue.any(|task| matches!(task.what, Activity::Cook { .. }))
@@ -260,16 +285,18 @@ impl World {
         if meals == 0
             && !cooking
             && lacks > 25
-            && money >= crate::errand::PORTION
             && !person.shuns(Shun::Service(Service::Hob), now)
             && let (Ok((.., far)), Ok(_)) = (&store, self.serving(home, Service::Hob, None, reach))
         {
             // It feeds the others too.
             let others = self
                 .others(home)
-                .filter(|(_, p)| p.household == person.household);
+                .filter(|(id, p)| p.household == person.household && person.liking(*id) > SHUNNED);
             let others: i32 = others.map(|(_, p)| urgency(p, Need::Food) * 25).sum();
-            let value = hunger * lacks.min(80) + others;
+            let mut value = hunger * lacks.min(80) + others;
+            if self.strives_for(person, Skill::Cooking) {
+                value = value * 13 / 10;
+            }
             ideas.push(Idea {
                 what: Activity::Cook { hob: None },
                 why,
@@ -277,7 +304,6 @@ impl World {
             });
         }
         if lacks > 45
-            && money >= crate::errand::SNACK
             && !person.shuns(Shun::Service(Service::ColdStore), now)
             && let Ok((.., far)) = store
         {
@@ -302,7 +328,9 @@ impl World {
         let now = self.state.step;
         let mut wants = urgency(person, Need::Company);
         if person.is(Trait::Sociable) {
-            wants = wants * 3 / 2 + 6;
+            // They look for others before they miss them, but not all day.
+            let soon = person.needs.of(Need::Company) < 92;
+            wants = wants * 3 / 2 + if soon { 6 } else { 0 };
         }
         for (with, other) in self.others(home) {
             if person.shuns(Shun::Person(with), now)
@@ -333,7 +361,22 @@ impl World {
             } else {
                 Manner::Chat
             };
-            let value = wants * 26 * (120 + liking) / 120;
+            let mut value = wants * 26 * (120 + liking) / 120;
+            if person
+                .wish
+                .is_some_and(|wished| wished.what == Wish::Friend(with))
+            {
+                value = value * 3 / 2 + 300;
+            }
+            // Whoever knows more shows them, if they get on.
+            let wanted = self
+                .lesson(other, person)
+                .is_some_and(|skill| self.strives_for(person, skill));
+            let manner = if wanted && other.would_help(id) && self.state.step.is_multiple_of(3) {
+                Manner::Learn
+            } else {
+                manner
+            };
             ideas.push(Idea {
                 what: Activity::Talk { with, manner },
                 why: Why::Needs(Need::Company),
@@ -348,7 +391,7 @@ impl World {
         let mut dirt = 0;
         let mut first: Option<(i32, ThingId)> = None;
         for (&id, thing) in &lot.things {
-            let ThingKind::Dirty { pieces } = thing.kind else {
+            let ThingKind::Dirty { pieces, .. } = thing.kind else {
                 continue;
             };
             let Some(spot) = lot.thing_spot(self.catalogue(), thing) else {

@@ -79,9 +79,31 @@ pub struct Object {
     pub paid: i32,
     pub switch: Switch,
     pub picture: Option<PictureId>,
+    /// Who made it, if it was not bought.
+    pub made: Option<Made>,
+}
+
+/// Something people made themselves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub by: PersonId,
+    /// Their name, for when they are no longer here.
+    pub name: String,
+    /// From 0 to 100.
+    pub quality: i16,
 }
 
 impl Object {
+    /// What it adds to a room: a good painting much, a poor one nothing.
+    #[must_use]
+    pub fn charm(&self, kind: &Kind) -> i32 {
+        let made = self
+            .made
+            .as_ref()
+            .map_or(0, |made| i32::from(made.quality) / 16);
+        kind.charm + made
+    }
+
     /// The cells it covers.
     pub fn cells(&self, kind: &Kind) -> impl Iterator<Item = Cell> + use<> {
         let (w, d) = kind.covers(self.turn);
@@ -126,11 +148,17 @@ pub enum ThingKind {
         quality: i16,
         /// The step it was ready.
         since: u64,
+        /// Whose cooking it is.
+        by: Option<PersonId>,
     },
     /// Somebody's helping, on a plate.
-    Helping { quality: i16 },
+    Helping { quality: i16, by: Option<PersonId> },
     /// Used plates, or a pot nobody should eat from any more.
-    Dirty { pieces: u8 },
+    Dirty {
+        pieces: u8,
+        /// Who left it.
+        by: Option<PersonId>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,6 +291,19 @@ impl Lot {
                 let (object, kind) = self.object(catalogue, object)?;
                 let &(x, _, y) = kind.shape.slots.get(usize::from(slot))?;
                 Some(object.point(kind, (x, y)))
+            }
+        }
+    }
+
+    /// What stands on an object goes onto the floor, before it is taken away.
+    pub(crate) fn drop_onto_floor(&mut self, object: ObjectId, catalogue: &Catalogue) {
+        let falls: Vec<(ThingId, Spot)> = (self.things.iter())
+            .filter(|(_, t)| matches!(t.at, At::Slot { object: on, .. } if on == object))
+            .filter_map(|(&thing, t)| Some((thing, self.thing_spot(catalogue, t)?)))
+            .collect();
+        for (thing, spot) in falls {
+            if let Some(thing) = self.things.get_mut(&thing) {
+                thing.at = At::Floor(spot);
             }
         }
     }

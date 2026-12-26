@@ -9,6 +9,8 @@ A life simulation for desktop and browser. The README has how to play and the co
 - `State` is what is saved, sent and hashed; `Plan` (rooms, ways) and events are derived and never are. Raise `save::VERSION` when `State` changes, and refuse or migrate the older version.
 - `Catalogue::read` is the only way furniture gets in: a shape (`assets/household-kit.shapes.json`) and a use (`catalogue.json`), checked against `limits`. No other code names a particular piece. A person looks for a `Service`, not for a kind. `docs/player-made-things.md` has the format.
 - `choose` picks what somebody does by themselves, `errand` splits a task into what is done where, `live` carries it out step by step and runs the needs down, `plan` answers what is a room and how to get anywhere, `survey` says what is wrong with a home, `watch` counts what people do over days.
+- What builds up over weeks: `person` holds needs, feelings and skills, `work` the lines of work and how a day there counts, `wish` what somebody wants, `purse` bills, debts and food. These rules are meant to pull against each other: after a change run the `played` example and see that no plan is best at everything.
+- An older `save::VERSION` is brought up to date in `raise`, on the text; `tests/kept` holds a file of each older version and must stay readable.
 - physics-engine is not used: a house is a grid that is judged at once and alike everywhere (the reason is in `plan.rs`).
 - `household-client` draws `World` and turns input into commands; it decides no rule. `game` is the game as the player holds it, `hud` the panels, `words` what they say, `stage` what stands on the lot, `figure` the people, `light` the hour, `picture` the player's pictures, `files` and `store` homes as files and between visits, `app` the window, `offscreen` pictures without one.
 - `release` reads the models from asset-tooling's household kit by their names. `assets/household-kit.pin.json` pins the build and `scripts/fetch-kit.sh` puts it in `target/`; without a pin, or for a missing model, plain shapes stand in. Blender sources belong to asset-tooling, whose copy of the shapes file has to stay the same as the one here.
@@ -36,4 +38,5 @@ CI (`Validate`) runs these on every pull request. Run one here only to reproduce
 Tools for looking at a result:
 
 - `cargo run --release -p household-sim --example days` after a change to needs, choices or furniture: a week in a dozen homes, with how people spent it and what they gave up
+- `cargo run --release -p household-sim --example played` after a change to work, wishes, skills or money: the first home left alone and played by several scripted plans, after one week and after four
 - `cargo run --release -p household-client -- --screenshot FILE --at DAY:HOUR:MINUTE` after a change to what is drawn, and look at the picture. `WGPU_FORCE_FALLBACK_ADAPTER=1` draws on the CPU, `HOUSEHOLD_KIT` names another build of the kit. `offscreen.rs` lists the other options

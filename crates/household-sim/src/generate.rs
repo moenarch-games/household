@@ -7,10 +7,11 @@ use crate::catalogue::{Catalogue, Key, Skill, Stands};
 use crate::chance::Chance;
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{Lot, LotId};
-use crate::person::{Job, Person, Trait};
+use crate::person::{Person, Trait};
 use crate::plan::Plan;
 use crate::starter::{Builder, look, set_money};
 use crate::survey::Trouble;
+use crate::work::{Hours, Job, Line};
 use crate::world::World;
 use std::sync::Arc;
 
@@ -314,18 +315,21 @@ fn somebody(chance: &mut Chance, household: crate::home::HouseholdId, number: i3
         ("legs.jeans", [64, 80, 108]),
     ];
     let mut person = Person::new(name, household, look(body, [214, 170, 140], &wears), traits);
-    person
-        .skills
-        .insert(Skill::Cooking, chance.between(0, 60) as i16);
+    person.train(Skill::Cooking, chance.between(5, 60), 0);
     // Somebody in every home earns something.
     if number == 0 || chance.percent(50) {
         let from = chance.between(6, 11) as u16 * 60;
+        let line = chance.pick(&Line::ALL).copied().unwrap_or(Line::Buses);
+        if let Some(skill) = line.skill() {
+            person.train(skill, chance.between(25, 50), 0);
+        }
         person.job = Some(Job {
-            title: "Work".into(),
+            grade: 1,
+            hours: Hours::Full,
             days: std::array::from_fn(|day| (day as i32 + number) % 7 < 5),
             from,
             to: from + chance.between(5, 8) as u16 * 60,
-            pay: chance.between(10, 16),
+            ..Job::new(line, 1)
         });
     }
     person

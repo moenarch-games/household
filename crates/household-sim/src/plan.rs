@@ -105,7 +105,7 @@ impl Plan {
         }
         for (id, object, kind) in lot.furniture(catalogue) {
             if let Some(room) = plan.room_at(object.cell.tile()) {
-                plan.rooms[room].charm += kind.charm;
+                plan.rooms[room].charm += object.charm(kind);
                 if kind.shape.lamp.is_some() {
                     plan.rooms[room].lamps.push(id);
                 }

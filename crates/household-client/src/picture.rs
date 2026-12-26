@@ -84,7 +84,62 @@ pub fn bring(name: &str, bytes: &[u8]) -> Result<(PictureMeta, Vec<u8>), String>
 
 /// A picture as a texture with its smaller levels.
 pub fn texture(bytes: &[u8]) -> Result<TextureData, String> {
-    let mut level = decode(bytes)?.to_rgba8();
+    Ok(levels(decode(bytes)?.to_rgba8()))
+}
+
+/// What somebody at home painted: hills under an evening sky, another for each number. The
+/// better it is, the more of them and the cleaner their lines.
+pub fn painted(number: u32, quality: i32) -> TextureData {
+    let draw = |i: u32| hash_of(number, i) as f32 / u32::MAX as f32;
+    let skies = [
+        ([238, 196, 140], [196, 108, 86]),
+        ([190, 212, 214], [240, 220, 180]),
+        ([84, 96, 140], [226, 150, 110]),
+        ([222, 208, 168], [146, 170, 160]),
+    ];
+    let grounds = [[92, 112, 78], [120, 84, 66], [70, 92, 104], [150, 118, 70]];
+    let pick = |i: u32, of: usize| (draw(i) * of as f32) as usize % of;
+    let ((top, low), ground) = (skies[pick(1, skies.len())], grounds[pick(2, grounds.len())]);
+    let hills = 2 + quality.clamp(0, 99) as u32 / 25;
+    let rough = (100 - quality) as f32 / 100.0;
+    let (wide, high) = (160, 120);
+    let sun = (0.2 + 0.6 * draw(3), 0.15 + 0.25 * draw(4));
+    let whole = image::RgbaImage::from_fn(wide, high, |x, y| {
+        let (u, v) = (x as f32 / wide as f32, y as f32 / high as f32);
+        let blend = |a: [u8; 3], b: [u8; 3], t: f32| {
+            [0, 1, 2].map(|i| f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t)
+        };
+        let mut colour = blend(top, low, (v * 1.6).min(1.0));
+        if (u - sun.0).powi(2) * 1.78 + (v - sun.1).powi(2) < 0.006 {
+            colour = [250.0, 236.0, 196.0];
+        }
+        for hill in 0..hills {
+            let near = (hill + 1) as f32 / hills as f32;
+            let at = |i: u32| draw(10 + hill * 4 + i);
+            let edge = 0.35
+                + 0.45 * near
+                + 0.09 * (u * (3.0 + 5.0 * at(0)) + 6.3 * at(1)).sin()
+                + 0.03 * (u * (11.0 + 9.0 * at(2)) + 6.3 * at(3)).sin();
+            if v > edge {
+                colour = blend(low, ground, 0.35 + 0.65 * near);
+            }
+        }
+        // Strokes of the brush.
+        let stroke = hash_of(number ^ (x / 5), 97 + y / 3) as f32 / u32::MAX as f32 - 0.5;
+        let c = colour.map(|c| (c + stroke * (10.0 + 60.0 * rough)).clamp(0.0, 255.0) as u8);
+        image::Rgba([c[0], c[1], c[2], 255])
+    });
+    levels(whole)
+}
+
+fn hash_of(a: u32, b: u32) -> u32 {
+    let mut x = a.wrapping_mul(0x9e37_79b9) ^ b.wrapping_mul(0x85eb_ca6b);
+    x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+    x = (x ^ (x >> 12)).wrapping_mul(0x297a_2d39);
+    x ^ (x >> 15)
+}
+
+fn levels(mut level: image::RgbaImage) -> TextureData {
     let (width, height) = level.dimensions();
     let mut levels = vec![level.as_raw().clone()];
     let (mut w, mut h) = (width, height);
@@ -93,7 +148,7 @@ pub fn texture(bytes: &[u8]) -> Result<TextureData, String> {
         level = image::imageops::resize(&level, w, h, FilterType::Triangle);
         levels.push(level.as_raw().clone());
     }
-    Ok(TextureData {
+    TextureData {
         width,
         height,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -103,7 +158,7 @@ pub fn texture(bytes: &[u8]) -> Result<TextureData, String> {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Sampler::default()
         },
-    })
+    }
 }
 
 #[cfg(test)]

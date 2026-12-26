@@ -3,14 +3,17 @@
 //! [`World::tick`]. Everything that decides what happens is in [`State`].
 
 use crate::build::Build;
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, Key, Skill};
 use crate::chance::{Chance, hash};
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
-use crate::person::{DAY, HOUR, MINUTE, Moment, Person, PersonId};
+use crate::person::{DAY, HOUR, MINUTE, Person, PersonId};
 use crate::picture::{PictureId, PictureMeta};
 use crate::plan::Plan;
-use crate::task::{Activity, Setback, Step, Task, Why};
+use crate::purse::{Fare, Week};
+use crate::task::{Activity, Manner, Setback, Step, Task, Why};
+use crate::wish::Wish;
+use crate::work::{Hours, Line};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -68,6 +71,13 @@ pub struct Household {
     pub money: i32,
     /// Bills that could not be paid.
     pub owed: i32,
+    /// The day they began to owe.
+    pub since: Option<u32>,
+    pub fare: Fare,
+    /// How much the street would pay for one more picture, in percent.
+    pub eager: i16,
+    /// The book of this week and the last.
+    pub weeks: [Week; 2],
     /// The pictures they have brought along.
     #[serde(with = "pairs")]
     pub pictures: BTreeMap<PictureId, PictureMeta>,
@@ -125,6 +135,19 @@ pub enum Command {
     },
     /// Brings a picture along, to hang or lay in the home. The bytes stay outside the world.
     Bring(PictureMeta),
+    /// Somebody begins in a line of work, at its foot.
+    TakeJob {
+        person: PersonId,
+        line: Line,
+    },
+    GiveUpJob(PersonId),
+    /// How long somebody works, from the next day on.
+    Hours {
+        person: PersonId,
+        hours: Hours,
+    },
+    /// What the household eats.
+    Fare(Fare),
 }
 
 /// Why a command was not carried out. Nothing has changed then.
@@ -139,6 +162,10 @@ pub enum Refusal {
     Unknown,
     /// They cannot do that there.
     NotPossible,
+    /// They do not like the other well enough for that.
+    Unwilling,
+    /// They know too little of it yet.
+    NotSkilled,
     QueueFull,
     OffTheLot,
     /// Something stands there.
@@ -163,6 +190,8 @@ impl fmt::Display for Refusal {
             Self::NotYours => "that is another household's",
             Self::Unknown => "there is no such thing",
             Self::NotPossible => "that cannot be done",
+            Self::Unwilling => "they do not get on well enough for that",
+            Self::NotSkilled => "they are not good enough at it yet",
             Self::QueueFull => "they have enough to do",
             Self::OffTheLot => "that is not on the lot",
             Self::InTheWay => "something is in the way",
@@ -218,6 +247,33 @@ pub enum Event {
     FellAsleep(PersonId),
     Accident(PersonId),
     Woken(PersonId),
+    TookJob(PersonId),
+    SteppedUp(PersonId),
+    SteppedDown(PersonId),
+    /// Their work has no more use for them.
+    Dismissed(PersonId),
+    /// Somebody has become noticeably better at something: how good they are now.
+    Better {
+        person: PersonId,
+        skill: Skill,
+        level: i32,
+    },
+    Fulfilled {
+        person: PersonId,
+        wish: Wish,
+    },
+    GaveUpWish {
+        person: PersonId,
+        wish: Wish,
+    },
+    /// A picture was finished and hung up at home.
+    Hung(PersonId),
+    /// A piece was taken for what the household owes.
+    Taken {
+        household: HouseholdId,
+        kind: Key,
+        worth: i32,
+    },
 }
 
 /// The world, what is worked out from it, and the catalogue it is furnished from.
@@ -478,6 +534,25 @@ impl World {
                 pictures.insert(picture.id, picture.clone());
                 Ok(())
             }
+            Command::TakeJob { person, line } => {
+                self.may_direct(player, *person)?;
+                self.take_job(*person, *line)
+            }
+            Command::GiveUpJob(person) => {
+                self.may_direct(player, *person)?;
+                self.give_up_job(*person)
+            }
+            Command::Hours { person, hours } => {
+                self.may_direct(player, *person)?;
+                let person = self.state.people.get_mut(person).ok_or(Refusal::Unknown)?;
+                person.job.as_mut().ok_or(Refusal::NotPossible)?.hours = *hours;
+                Ok(())
+            }
+            Command::Fare(fare) => {
+                let home = self.state.households.get_mut(&household);
+                home.ok_or(Refusal::Unknown)?.fare = *fare;
+                Ok(())
+            }
         }
     }
 
@@ -522,10 +597,15 @@ impl World {
             Activity::Eat { meal: thing } | Activity::Clear { thing } => {
                 lot.things.get(&thing).ok_or(Refusal::Unknown)?;
             }
-            Activity::Talk { with, .. } => {
+            Activity::Talk { with, manner } => {
                 let other = self.person(with).ok_or(Refusal::Unknown)?;
                 if with == id || other.lot() != Some(home) {
                     return Err(Refusal::NotPossible);
+                }
+                match manner {
+                    Manner::Teach => self.may_teach(id, person, with, other)?,
+                    Manner::Learn => self.may_teach(with, other, id, person)?,
+                    _ => {}
                 }
             }
             Activity::Go { to } => {
@@ -545,15 +625,54 @@ impl World {
         let at = person.queue.iter().position(|t| t.id == task);
         let at = at.ok_or(Refusal::Unknown)?;
         let gone = person.queue.remove(at);
-        if gone.what == Activity::Work {
-            person.worked = Some(self.state.step / DAY);
-            person.feel(Moment::MissedWork, None, self.state.step);
-            self.tell(Event::MissedWork(id));
+        if gone.what == Activity::Work
+            && let Some(mut person) = self.state.people.remove(&id)
+        {
+            self.miss_day(id, &mut person);
+            self.state.people.insert(id, person);
         }
         if at == 0 {
             self.settle(id);
         }
         Ok(())
+    }
+
+    /// Whether somebody teaches another something, and will.
+    fn may_teach(
+        &self,
+        id: PersonId,
+        teacher: &Person,
+        with: PersonId,
+        learner: &Person,
+    ) -> Result<(), Refusal> {
+        self.lesson(teacher, learner).ok_or(Refusal::NotPossible)?;
+        debug_assert!(id != with, "nobody teaches themselves");
+        let willing = teacher.would_help(with);
+        willing.then_some(()).ok_or(Refusal::Unwilling)
+    }
+
+    /// What one of two can show the other: what the other wants or needs to know first, and else
+    /// where they are farthest apart.
+    #[must_use]
+    pub fn lesson(&self, teacher: &Person, learner: &Person) -> Option<Skill> {
+        let ahead = |skill: &Skill| teacher.skill(*skill) - learner.skill(*skill);
+        let all = Skill::ALL.into_iter().filter(|skill| ahead(skill) >= 15);
+        all.max_by_key(|skill| (self.strives_for(learner, *skill), ahead(skill)))
+    }
+
+    /// Whoever was off to work stays: it is not theirs any more.
+    pub(crate) fn drop_duty(&mut self, id: PersonId) {
+        let Some(person) = self.state.people.get_mut(&id) else {
+            return;
+        };
+        let first = person
+            .queue
+            .first()
+            .is_some_and(|task| task.what == Activity::Work);
+        person.queue.retain(|task| task.what != Activity::Work);
+        if first {
+            self.settle(id);
+        }
     }
 
     fn shift(&mut self, id: PersonId, task: u32, to: usize) -> Result<(), Refusal> {
@@ -607,8 +726,8 @@ impl World {
     /// One step of the game's time, whatever anybody asks for.
     pub fn step(&mut self) {
         self.state.step += 1;
-        if self.state.step % DAY == 8 * HOUR {
-            self.bills();
+        if self.state.step.is_multiple_of(HOUR) {
+            self.hour_of_money();
         }
         if self.state.step.is_multiple_of(30 * MINUTE) {
             self.spoil();
@@ -617,30 +736,12 @@ impl World {
         for id in people {
             // Whoever acts is taken out meanwhile: all others are in the world.
             if let Some(mut person) = self.state.people.remove(&id) {
+                if self.state.step.is_multiple_of(HOUR) {
+                    self.hour_of_life(id, &mut person);
+                }
                 self.live(id, &mut person);
                 self.state.people.insert(id, person);
             }
-        }
-    }
-
-    fn bills(&mut self) {
-        let homes: Vec<(HouseholdId, i32)> = (self.state.lots.values())
-            .filter_map(|lot| Some((lot.owner?, 8 + lot.worth() / 400)))
-            .collect();
-        for (id, bill) in homes {
-            let Some(household) = self.state.households.get_mut(&id) else {
-                continue;
-            };
-            let due = bill + household.owed;
-            let paid = due.min(household.money.max(0));
-            household.money -= paid;
-            household.owed = due - paid;
-            let owed = household.owed;
-            self.tell(Event::Bills {
-                household: id,
-                amount: paid,
-                owed,
-            });
         }
     }
 }

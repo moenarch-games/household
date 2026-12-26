@@ -4,12 +4,14 @@ use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill};
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{HouseholdId, Lot, LotId};
-use crate::person::{Job, Look, Person, PersonId, Trait};
+use crate::person::{Look, Person, PersonId, Trait};
+use crate::wish::{Wish, Wished};
+use crate::work::{Job, Line};
 use crate::world::{PlayerId, Refusal, Speed, World};
 use std::sync::Arc;
 
 /// What a household starts out with once its home is furnished.
-pub const MONEY: i32 = 1400;
+pub const MONEY: i32 = 900;
 
 /// Builds on a lot of a household's, whose purse does not matter meanwhile.
 pub struct Builder<'a> {
@@ -81,19 +83,6 @@ impl Builder<'_> {
     }
 }
 
-fn job(title: &str, days: [bool; 7], from: u16, to: u16, pay: i32) -> Option<Job> {
-    let (from, to) = (from * 60, to * 60);
-    Some(Job {
-        title: title.into(),
-        days,
-        from,
-        to,
-        pay,
-    })
-}
-
-pub(crate) const WEEKDAYS: [bool; 7] = [true, true, true, true, true, false, false];
-
 /// How somebody is dressed: names in the kit and colours.
 #[must_use]
 pub fn look(body: &str, skin: [u8; 3], wears: &[(&str, [u8; 3])]) -> Look {
@@ -124,7 +113,10 @@ fn people(household: HouseholdId) -> Vec<Person> {
         ),
         vec![Trait::Tidy, Trait::Bookish, Trait::EarlyRiser],
     );
-    ines.job = job("Archivist", WEEKDAYS, 8, 15, 15);
+    ines.train(Skill::Learning, 38, 0);
+    ines.train(Skill::Cooking, 15, 0);
+    ines.job = Some(Job::new(Line::Archive, 1));
+    ines.wish = Some(Wished::new(Wish::Post(Line::Archive, 2), 0));
     let mut teo = Person::new(
         "Teo",
         household,
@@ -140,14 +132,9 @@ fn people(household: HouseholdId) -> Vec<Person> {
         ),
         vec![Trait::Gourmand, Trait::Sociable],
     );
-    teo.skills.insert(Skill::Cooking, 35);
-    teo.job = job(
-        "Bus driver",
-        [false, true, true, true, true, true, false],
-        10,
-        18,
-        13,
-    );
+    teo.train(Skill::Cooking, 30, 0);
+    teo.job = Some(Job::new(Line::Buses, 1));
+    teo.wish = Some(Wished::new(Wish::Post(Line::Kitchen, 1), 0));
     let mut marlo = Person::new(
         "Marlo",
         household,
@@ -163,7 +150,8 @@ fn people(household: HouseholdId) -> Vec<Person> {
         ),
         vec![Trait::Creative, Trait::NightOwl, Trait::Careless],
     );
-    marlo.skills.insert(Skill::Painting, 30);
+    marlo.train(Skill::Painting, 30, 0);
+    marlo.wish = Some(Wished::new(Wish::Show, 0));
     vec![ines, teo, marlo]
 }
 

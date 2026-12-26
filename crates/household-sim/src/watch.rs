@@ -1,7 +1,7 @@
 //! Looking on for days without touching anything: how the needs ran, what the time went on, what
 //! was given up and why, and whether anybody was stuck.
 
-use crate::catalogue::{Need, Service};
+use crate::catalogue::{Need, Service, Skill};
 use crate::person::{DAY, HOUR, LOW, Person, PersonId};
 use crate::task::{Activity, Setback, Step};
 use crate::world::{Event, World};
@@ -34,6 +34,11 @@ pub struct Days {
     pub missed_work: u32,
     /// Meals eaten from a pot.
     pub meals: u32,
+    /// What came of the days: skills, the step at work, wishes that came true, and the one now.
+    pub skills: BTreeMap<Skill, i32>,
+    pub work: String,
+    pub met: Vec<String>,
+    pub wish: String,
     /// The longest they stood or waited in one place without doing anything, in minutes.
     pub longest_idle: i32,
 }
@@ -174,6 +179,20 @@ pub fn watch(world: &mut World, days: u64) -> Report {
         }
     }
     report.money.1 = money(world);
+    for (&id, person) in &world.state.people {
+        let days = &mut sums.entry(id).or_default().days;
+        days.skills = Skill::ALL.map(|s| (s, person.skill(s))).into();
+        days.work = (person.job.as_ref()).map_or("no work".into(), |job| {
+            format!("{} at {}", job.title(), job.standing)
+        });
+        days.met = (person.met.iter())
+            .map(|met| format!("{:?} on day {}", met.what, met.day))
+            .collect();
+        days.wish = person.wish.map_or(String::new(), |wished| {
+            let (has, of) = world.progress(id, person, &wished);
+            format!("{:?} {has}/{of}", wished.what)
+        });
+    }
     report.hash = format!("{:016x}", world.hash());
     report.people = (sums.into_values())
         .map(|sum| {
@@ -237,7 +256,16 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Sold { .. }
         | Event::Bills { .. }
         | Event::LeftForWork(_)
-        | Event::Woken(_) => {}
+        | Event::Woken(_)
+        | Event::TookJob(_)
+        | Event::SteppedUp(_)
+        | Event::SteppedDown(_)
+        | Event::Dismissed(_)
+        | Event::Better { .. }
+        | Event::Fulfilled { .. }
+        | Event::GaveUpWish { .. }
+        | Event::Hung(_)
+        | Event::Taken { .. } => {}
     }
 }
 

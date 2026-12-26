@@ -71,6 +71,10 @@ pub struct Game {
     said: Option<(Build, Said)>,
     walls: Walls,
     files: bool,
+    /// The household's book is open.
+    purse: bool,
+    /// The unfolded slip shows how somebody's life goes instead of their day.
+    life: bool,
     help: bool,
     pointer: Option<Vec2>,
     hud: Hud,
@@ -123,6 +127,8 @@ impl Game {
             said: None,
             walls: Walls::Cut,
             files: false,
+            purse: false,
+            life: false,
             help: false,
             pointer: None,
             hud: Hud::default(),
@@ -319,8 +325,75 @@ impl Game {
                         "ui.refused",
                     )
                 } else {
-                    (format!("The day's bills: ${amount}"), false, "")
+                    (format!("The week's bills: ${amount}"), false, "")
                 }
+            }
+            Event::TookJob(person) => {
+                let Some(person) = self.sim.person(person).filter(|p| p.household == ours) else {
+                    return;
+                };
+                let title = person.job.as_ref().map_or("", |job| job.title());
+                let words = format!("{} is {title} from their next day on", person.name);
+                (words, false, "")
+            }
+            Event::SteppedUp(id) | Event::SteppedDown(id) => {
+                let Some(person) = self.sim.person(id).filter(|p| p.household == ours) else {
+                    return;
+                };
+                let up = matches!(event, Event::SteppedUp(_));
+                let title = person.job.as_ref().map_or("", |job| job.title());
+                let pay = person.job.as_ref().map_or(0, |job| job.pay());
+                let way = if up { "has got on" } else { "was set back" };
+                let words = format!("{} {way}: {title}, ${pay} an hour", person.name);
+                (words, !up, if up { "money" } else { "ui.refused" })
+            }
+            Event::Dismissed(person) => {
+                let Some(name) = name(person) else { return };
+                (format!("{name} has lost their work"), true, "ui.refused")
+            }
+            Event::Better {
+                person,
+                skill,
+                level,
+            } if level % 20 < 10 => {
+                let Some(name) = name(person) else { return };
+                let skill = words::skill(skill).to_lowercase();
+                (
+                    format!("{name} is getting better at {skill}: {level}"),
+                    false,
+                    "",
+                )
+            }
+            Event::Fulfilled { person, wish } => {
+                let Some(name) = name(person) else { return };
+                let wish = words::wish(&self.sim, wish);
+                (
+                    format!("{name} wished for {wish}, and has it now"),
+                    false,
+                    "money",
+                )
+            }
+            Event::GaveUpWish { person, wish } => {
+                let Some(name) = name(person) else { return };
+                let wish = words::wish(&self.sim, wish);
+                (format!("{name} no longer hopes for {wish}"), true, "")
+            }
+            Event::Hung(person) => {
+                let Some(name) = name(person) else { return };
+                (format!("{name} hung a new picture up"), false, "built")
+            }
+            Event::Taken {
+                household,
+                ref kind,
+                worth,
+            } if household == ours => {
+                let kind = self.sim.catalogue().kind_of(kind);
+                let kind = kind.map_or(String::new(), |kind| kind.name.to_lowercase());
+                (
+                    format!("The {kind} was taken for the debts: ${worth}"),
+                    true,
+                    "ui.refused",
+                )
             }
             Event::MissedWork(person) => {
                 let Some(name) = name(person) else { return };
@@ -652,6 +725,10 @@ impl Game {
         let title = who.map_or(title.clone(), |who| {
             format!("{who}: {}", title.to_lowercase())
         });
+        self.open(at, title, all);
+    }
+
+    fn open(&mut self, at: Vec2, title: String, all: Vec<choices::Offered>) {
         let (choices, deeds) = all
             .into_iter()
             .map(|(words, note, deed)| (Choice { words, note }, deed))
@@ -761,6 +838,18 @@ impl Game {
                 self.said = None;
             }
             Press::Files => self.files = !self.files,
+            Press::Purse => self.purse = !self.purse,
+            Press::Life(life) => self.life = life,
+            Press::Fare(fare) => {
+                self.command(Command::Fare(fare));
+            }
+            Press::Work(id) => {
+                let all = choices::work(&self.sim, id);
+                let name = self.sim.person(id).map_or("", |person| &person.name);
+                let title = format!("{name}'s work");
+                let at = self.pointer.unwrap_or(self.frame / 2.0);
+                self.open(at, title, all);
+            }
             Press::KeepHome => {
                 let household = self.household();
                 if let Some(text) = self.sim.write_home(household, &self.album) {
@@ -835,6 +924,22 @@ impl Game {
                 });
             }
             Some(&Deed::Select(id)) => self.select(id),
+            Some(&Deed::Call(meal)) => {
+                let home = self.sim.lot(self.lot).and_then(|lot| lot.owner);
+                let all: Vec<PersonId> = home
+                    .into_iter()
+                    .flat_map(|home| self.sim.members(home))
+                    .filter(|(_, person)| person.lot() == Some(self.lot))
+                    .map(|(id, _)| id)
+                    .collect();
+                for person in all {
+                    let what = Activity::Eat { meal };
+                    self.command(Command::Order { person, what });
+                }
+            }
+            Some(Deed::Ask(command)) => {
+                self.command(command.clone());
+            }
             None => {}
         }
     }
@@ -927,7 +1032,7 @@ impl Game {
             self.said = None;
             return;
         }
-        (self.files, self.help) = (false, false);
+        (self.files, self.help, self.purse) = (false, false, false);
     }
 
     // ---- the picture ----
@@ -1068,6 +1173,7 @@ impl Game {
         let shown = Shown {
             sim: &self.sim,
             lot: self.lot,
+            home,
             people: self.sim.members(home).map(|(id, _)| id).collect(),
             selected: self.selected,
             menu: self.menu.as_ref().map(|(menu, _)| menu),
@@ -1076,6 +1182,8 @@ impl Game {
             walls: self.walls,
             settings: &self.settings,
             files: self.files,
+            purse: self.purse,
+            life: self.life,
             others: others.map(|(&id, h)| (id, h.name.clone())).collect(),
             help: self.help,
             pointer: self.pointer,
@@ -1134,6 +1242,7 @@ impl Game {
                     .map(|task| json!({"what": words::plan(&self.sim, self.lot, &task.what), "told": task.by.is_some()}))
                     .collect();
                 json!({
+                    "wish": p.wish.map(|w| words::wish(&self.sim, w.what)), "work": p.job.as_ref().map(|job| job.title()),
                     "id": id.0, "name": p.name, "doing": words::doing(&self.sim, p), "queue": queue,
                     "mood": p.mood(), "at": self.stage.whereabouts(id).map(|at| seen(at + Vec3::Y)),
                 })
@@ -1166,6 +1275,7 @@ impl Game {
             "homes": self.sim.state.lots.len(),
             "building": self.building.is_some(),
             "help": self.help,
+            "purse": self.purse,
             "says": self.said.as_ref().map(|(_, said)| format!("{said:?}")),
             "walls": lot.map(|l| l.walls.len()),
             "selected": self.selected.map(|id| id.0),
@@ -1239,6 +1349,11 @@ impl Game {
         };
         self.command(Command::Order { person, what });
         Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const fn selected(&self) -> Option<PersonId> {
+        self.selected
     }
 
     #[cfg(not(target_arch = "wasm32"))]

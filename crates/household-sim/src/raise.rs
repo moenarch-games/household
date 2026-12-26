@@ -1,0 +1,86 @@
+//! Homes that an older game wrote down, brought up to what this one reads. Only the text's form is
+//! changed here; whether what it says is sound is looked at afterwards, as for any other file.
+
+use crate::person::HOUR;
+use crate::purse::{Fare, Week};
+use crate::work::{Job, Line};
+use serde_json::{Value, json};
+
+/// From version 1, where skills were plain numbers, work had only a title, and nobody wished for
+/// anything.
+pub(crate) fn from_1(file: &mut Value) {
+    let step = file.pointer("/state/step").and_then(Value::as_u64);
+    let day = step.unwrap_or(0) / (24 * HOUR);
+    if let Some(state) = file.get_mut("state") {
+        each(state.get_mut("lots"), lot);
+        each(state.get_mut("households"), |it| household(it, day));
+        each(state.get_mut("people"), |it| person(it, day));
+    } else {
+        file.get_mut("lot").into_iter().for_each(lot);
+        let home = file.get_mut("household");
+        home.into_iter().for_each(|it| household(it, day));
+        each(file.get_mut("people"), |it| person(it, day));
+    }
+}
+
+/// Every value in a list of pairs.
+fn each(pairs: Option<&mut Value>, mut with: impl FnMut(&mut Value)) {
+    let pairs = pairs.and_then(Value::as_array_mut);
+    for pair in pairs.into_iter().flatten() {
+        pair.get_mut(1).into_iter().for_each(&mut with);
+    }
+}
+
+fn add(to: &mut Value, all: Value) {
+    if let (Some(to), Value::Object(all)) = (to.as_object_mut(), all) {
+        to.extend(all);
+    }
+}
+
+fn lot(lot: &mut Value) {
+    each(lot.get_mut("objects"), |object| {
+        add(object, json!({"made": null}));
+    });
+    each(lot.get_mut("things"), |thing| {
+        let kinds = thing.get_mut("kind").and_then(Value::as_object_mut);
+        for kind in kinds.into_iter().flat_map(|kinds| kinds.values_mut()) {
+            add(kind, json!({"by": null}));
+        }
+    });
+}
+
+fn household(home: &mut Value, day: u64) {
+    let owes = home.get("owed").and_then(Value::as_i64).unwrap_or(0) > 0;
+    let since = owes.then_some(day);
+    let (fare, weeks) = (Fare::default(), [Week::default(); 2]);
+    add(
+        home,
+        json!({"since": since, "fare": fare, "eager": 100, "weeks": weeks}),
+    );
+}
+
+fn person(person: &mut Value, day: u64) {
+    each(person.get_mut("feelings"), |feeling| {
+        add(feeling, json!({"over": null}));
+    });
+    each(person.get_mut("skills"), |skill| {
+        let level = skill.as_i64().unwrap_or(0).clamp(0, 100) * 100;
+        *skill = json!({"level": level, "last": day});
+    });
+    if let Some(old) = person.get_mut("job").filter(|job| job.is_object()) {
+        // The first home's archivist was one; whoever did anything else drives a bus now, which
+        // asks for nothing they may not have learned.
+        let title = old.get("title").and_then(Value::as_str);
+        let line = if title == Some("Archivist") {
+            Line::Archive
+        } else {
+            Line::Buses
+        };
+        let mut job = json!(Job::new(line, 1));
+        for same in ["days", "from", "to"] {
+            job[same] = old.get(same).cloned().unwrap_or(Value::Null);
+        }
+        *old = job;
+    }
+    add(person, json!({"wish": null, "met": [], "bed": null}));
+}

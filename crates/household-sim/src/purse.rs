@@ -71,6 +71,9 @@ const SATED: i16 = 14;
 const EAGER: i16 = 12;
 const LEAST: i16 = 25;
 
+/// What stays in the purse for food when debts are paid.
+const KEPT: i32 = 100;
+
 impl World {
     /// What a week in a home costs, food aside: the more stands in it and the more live there,
     /// the more.
@@ -95,17 +98,12 @@ impl World {
             .sum()
     }
 
-    /// Money comes in; half of it goes to what is owed.
+    /// Money comes in.
     pub(crate) fn earn(&mut self, household: HouseholdId, amount: i32, sold: bool) {
         let Some(home) = self.state.households.get_mut(&household) else {
             return;
         };
-        let paid = home.owed.min((amount + 1) / 2);
-        home.owed -= paid;
-        home.money += amount - paid;
-        if home.owed == 0 {
-            home.since = None;
-        }
+        home.money += amount;
         if sold {
             home.weeks[0].sales += amount;
         } else {
@@ -143,6 +141,7 @@ impl World {
             for home in self.state.households.values_mut() {
                 home.eager = (home.eager + EAGER).min(100);
             }
+            self.pay_back();
             self.collect();
             self.seek_work();
         }
@@ -171,6 +170,18 @@ impl World {
                 amount: paid,
                 owed,
             });
+        }
+    }
+
+    /// Whatever the purse can spare goes to what is owed, every morning.
+    fn pay_back(&mut self) {
+        for home in self.state.households.values_mut() {
+            let paid = home.owed.min((home.money - KEPT).max(0));
+            home.money -= paid;
+            home.owed -= paid;
+            if home.owed == 0 {
+                home.since = None;
+            }
         }
     }
 

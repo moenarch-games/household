@@ -352,6 +352,18 @@ fn debts_are_paid_with_what_nobody_needs() {
 }
 
 #[test]
+fn whoever_finds_the_money_keeps_the_furniture() {
+    let mut it = lives();
+    let day = it.world.day() as u32;
+    (it.purse().owed, it.purse().since) = (400, Some(day));
+    it.purse().money = 700;
+    let events = it.run(5 * DAY);
+    let taken = |event: &Event| matches!(event, Event::Taken { .. });
+    assert!(!events.iter().any(taken));
+    assert_eq!((it.purse().owed, it.purse().since), (0, None));
+}
+
+#[test]
 fn what_is_eaten_is_remembered() {
     let mut fine = lives();
     let mut plain = lives();

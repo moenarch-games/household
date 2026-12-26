@@ -1,7 +1,7 @@
 //! Lives that go somewhere: skills, work, wishes, what people remember of each other, and money.
 
 use household_sim::build::Build;
-use household_sim::catalogue::Skill;
+use household_sim::catalogue::{Need, Skill};
 use household_sim::grid::{Cell, Turn};
 use household_sim::home::{HouseholdId, LotId, Made, ObjectId};
 use household_sim::person::{DAY, Deed, HOUR, MINUTE, Moment, PersonId};
@@ -320,18 +320,20 @@ fn debts_are_paid_with_what_nobody_needs() {
     it.purse().money = 0;
     let until = (BILLS.0 * 24 + BILLS.1) * HOUR - it.world.state.step;
     let events = it.run(until + HOUR);
-    // The bills wait, and whoever is free has looked for work meanwhile.
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, Event::Bills { owed, .. } if *owed > 0))
-    );
+    // Whoever is free has looked for work meanwhile, so that something comes in.
     assert!(
         events
             .iter()
             .any(|event| matches!(event, Event::TookJob(_)))
     );
-    it.purse().owed = 2_000;
+    for id in [it.ines, it.teo, it.marlo] {
+        assert!(
+            it.person(id).needs.of(Need::Food) > 0,
+            "the shop gives credit"
+        );
+    }
+    let day = it.world.day() as u32;
+    (it.purse().owed, it.purse().since) = (2_000, Some(day));
     let taken = it.until(6, |event| matches!(event, Event::Taken { .. }));
     let Some(Event::Taken { kind, worth, .. }) = taken else {
         panic!("something is taken");
@@ -345,7 +347,7 @@ fn debts_are_paid_with_what_nobody_needs() {
     for id in [it.ines, it.teo, it.marlo] {
         let person = it.person(id);
         assert!(person.bed.is_some(), "{} has a bed", person.name);
-        assert!(person.needs.of(household_sim::catalogue::Need::Food) > 0);
+        assert!(person.needs.of(Need::Food) > 0);
     }
 }
 

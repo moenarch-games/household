@@ -52,6 +52,7 @@ There are no servers, no more than one storey and no furniture of your own yet.
 | | |
 | --- | --- |
 | ![In the evening](docs/pictures/evening.jpg) In the evening | ![What Ines needs and what comes next](docs/pictures/queue.jpg) What somebody needs, and what they have been told |
+| ![Teo's life and work](docs/pictures/life.jpg) What Teo wants, how work goes, and what could change | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
 | ![Drawing a wall](docs/pictures/build.jpg) Drawing a wall | ![A picture of one's own](docs/pictures/picture.jpg) A picture of one's own |
 
 ## How to play

@@ -1352,6 +1352,11 @@ impl Game {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub const fn selected(&self) -> Option<PersonId> {
+        self.selected
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_bare(&mut self, bare: bool) {
         self.bare = bare;
     }

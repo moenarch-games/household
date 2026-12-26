@@ -838,7 +838,7 @@ impl World {
             return false;
         }
         if matches!(manner, Manner::Teach | Manner::Learn) {
-            return self.teach(id, person, with, manner == Manner::Teach, errand, done);
+            return self.teach(id, person, with, manner == Manner::Teach, done);
         }
         let moods = (person.mood() + other.mood() - 110) / 4;
         let how = match manner {
@@ -920,7 +920,6 @@ impl World {
         person: &mut Person,
         with: PersonId,
         gives: bool,
-        errand: &Errand,
         done: u32,
     ) -> bool {
         let Some(mut other) = self.state.people.remove(&with) else {
@@ -938,12 +937,11 @@ impl World {
             self.practise(b, learner, skill, 3 * ROUND_MINUTES);
             self.practise(a, teacher, skill, ROUND_MINUTES / 2);
         }
-        let over = lesson.is_none() || !goes || done >= errand.steps.1;
-        if over && done >= errand.steps.0 {
+        let over = lesson.is_none() || !goes;
+        // Ten minutes are a lesson, however it ends; then they leave each other alone for a while.
+        if done == 2 * ROUND && !over {
             learner.remember(a, 3, Deed::Taught);
             teacher.like(b, 1, 3);
-        }
-        if over {
             let quiet = self.state.step + 3 * HOUR;
             teacher.shun(Shun::Person(b), quiet);
             learner.shun(Shun::Person(a), quiet);
@@ -1284,15 +1282,19 @@ impl World {
             let corner = Cell::new(tile.x * 2, tile.y * 2);
             [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| corner.offset(x, y))
         });
-        let mut spots: Vec<(bool, i32, Cell, Turn)> = cells
+        let mut spots: Vec<(bool, bool, i32, Cell, Turn)> = cells
             .flat_map(|cell| Turn::ALL.map(|turn| (cell, turn)))
             .map(|(cell, turn)| {
                 let away = Some(room) != Some(plan.room_at(cell.tile()));
-                (away, cell.middle().distance(near), cell, turn)
+                // Rather where one sees it, looking into the house from its open corner.
+                let hidden = turn == Turn::EAST || turn == Turn::NORTH;
+                (away, hidden, cell.middle().distance(near), cell, turn)
             })
             .collect();
-        spots.sort_by_key(|&(away, far, cell, turn)| (away, far, cell, turn.quarters()));
-        let at = |&(_, _, cell, turn): &(bool, i32, Cell, Turn)| {
+        spots.sort_by_key(|&(away, hidden, far, cell, turn)| {
+            (away, hidden, far, cell, turn.quarters())
+        });
+        let at = |&(.., cell, turn): &(bool, bool, i32, Cell, Turn)| {
             let object = Object {
                 kind: kind.key.clone(),
                 cell,

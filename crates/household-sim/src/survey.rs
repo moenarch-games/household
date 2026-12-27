@@ -3,7 +3,7 @@
 use crate::catalogue::Service;
 use crate::grid::Spot;
 use crate::home::{Lot, LotId, ObjectId};
-use crate::person::{Person, PersonId, Whereabouts};
+use crate::person::{Person, PersonId};
 use crate::plan::Plan;
 use crate::world::World;
 use serde::Serialize;
@@ -46,10 +46,8 @@ impl World {
 pub(crate) fn troubles(world: &World, id: LotId, lot: &Lot, plan: &Plan) -> Vec<Trouble> {
     let mut all = Vec::new();
     let street = plan.reach(lot.gate);
-    let lives_here = |p: &Person| match p.at {
-        Whereabouts::Lot(lot) => lot == id,
-        Whereabouts::Work { home, .. } => home == id,
-    };
+    // Guests need no bed here, and whoever is out for the evening does.
+    let lives_here = |p: &Person| lot.owner == Some(p.household);
     for (&person, it) in &world.state.people {
         if it.lot() == Some(id) {
             let stuck = |spot: Spot| {

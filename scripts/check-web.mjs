@@ -1,6 +1,6 @@
 // Opens the built page (or --url) in headless Chromium and plays: tells somebody what to do and sees
-// it done, builds a wall, buys furniture, hangs up a picture of its own, comes back to the kept home
-// and takes the home's file in again. Saves pictures of it into OUT.
+// it done, builds a wall, buys furniture, hangs up a picture of its own, comes back to the kept home,
+// takes the home's file in again, opens every panel and looks in next door. Saves pictures of it into OUT.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2|webgpu]
 //     [--kit none]   (the page at URL has no kit yet, though one is pinned here)
@@ -223,6 +223,40 @@ try {
   await (await opened).setFiles({ name: "home.json", mimeType: "application/json", buffer: file });
   const two = await until("the home from the file", (s) => s.homes === back.homes + 1);
   await picture("neighbours");
+  await press("Files");
+
+  // Every panel opens and shows what it is for.
+  const opens = async (name, press_, shows) => {
+    await press(press_);
+    await until(`the ${name}`, (s) => zone(s, shows));
+    await page.waitForTimeout(500);
+    await picture(name);
+  };
+  await opens("purse", "Purse", /^Fare\(/);
+  await press("Purse");
+  if ((await state()).selected !== who.id) await press(`Person(PersonId(${who.id}))`);
+  await opens("life", "Life(true)", /^Work\(/);
+  await opens("work", /^Work\(/, /^Choose\(/);
+  await press("CloseMenu");
+  await press("Life(false)");
+
+  // The street: who comes in, whom to ask over, and what it is like next door.
+  await opens("street", "Street", /^LookIn\(/);
+  await press("Door(Friends)");
+  await press(/^AskOver\(/);
+  const asks = await until("whom to ask", (s) => s.menu?.length > 0);
+  console.log(`over the street: ${asks.menu.join(", ")}`);
+  await press("CloseMenu");
+  await until("the menu gone", (s) => !s.menu);
+  if (!(await state()).street) await press("Street");
+  const ours = (await state()).at;
+  await press(/^LookIn\(/);
+  const there = await until("the home next door", (s) => s.at !== ours && s.people.length > 0);
+  console.log(`looked in at ${there.at}`);
+  await page.waitForTimeout(1500);
+  await picture("next-door");
+  await press(/^LookIn\(/);
+  await until("one's own home", (s) => s.at === ours);
   delete two.zones;
   delete two.tiles;
   console.log(JSON.stringify(two));

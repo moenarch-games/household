@@ -7,7 +7,10 @@ use household_sim::{Catalogue, PlayerId, starter};
 
 fn main() {
     let catalogue = Catalogue::own();
-    let mut worlds = vec![("first", starter::start(1, PlayerId(1), catalogue.clone()))];
+    let mut worlds = vec![
+        ("first", starter::start(1, PlayerId(1), catalogue.clone())),
+        ("street", starter::street(5, PlayerId(1), catalogue.clone())),
+    ];
     for (name, seed, how) in [
         ("good", 2, Home::Good),
         ("bare", 3, Home::Bare),

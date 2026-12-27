@@ -7,10 +7,12 @@ use crate::catalogue::{Catalogue, Key, Skill};
 use crate::chance::{Chance, hash};
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
+use crate::pass::{Offered, Terms};
 use crate::person::{DAY, HOUR, MINUTE, Person, PersonId};
 use crate::picture::{PictureId, PictureMeta};
 use crate::plan::Plan;
 use crate::purse::{Fare, Week};
+use crate::street::{Closed, Welcome};
 use crate::task::{Activity, Manner, Setback, Step, Task, Why};
 use crate::wish::Wish;
 use crate::work::{Hours, Line};
@@ -81,6 +83,16 @@ pub struct Household {
     /// The pictures they have brought along.
     #[serde(with = "pairs")]
     pub pictures: BTreeMap<PictureId, PictureMeta>,
+    /// Whom they let in unasked.
+    pub welcome: Welcome,
+    /// What other households have done for this one: dinners, gifts. It fades by the day.
+    #[serde(with = "pairs")]
+    pub favours: BTreeMap<HouseholdId, i16>,
+    /// The motifs of what hangs here from other homes. They are not theirs to use.
+    #[serde(with = "pairs")]
+    pub shown: BTreeMap<PictureId, PictureMeta>,
+    /// What others would let them have, for their player to answer.
+    pub offers: Vec<Offered>,
 }
 
 /// Everything there is, in one piece: what is saved, hashed and sent.
@@ -148,6 +160,30 @@ pub enum Command {
     },
     /// What the household eats.
     Fare(Fare),
+    /// Asks somebody of another household over for the evening.
+    Ask {
+        by: PersonId,
+        guest: PersonId,
+    },
+    /// Somebody does not go where they said they would.
+    Decline(PersonId),
+    /// Sends a guest home.
+    SendHome(PersonId),
+    /// Whom the household lets in unasked.
+    Door(Welcome),
+    /// Lets another household have something made at home. Somebody of both has to be together.
+    Hand {
+        object: ObjectId,
+        to: HouseholdId,
+        terms: Terms,
+    },
+    /// Takes something lent back.
+    CallBack(ObjectId),
+    /// Takes what another household offers, or does not.
+    Answer {
+        object: ObjectId,
+        takes: bool,
+    },
 }
 
 /// Why a command was not carried out. Nothing has changed then.
@@ -181,6 +217,20 @@ pub enum Refusal {
     NeedsPicture,
     TooManyPictures,
     TooMuch,
+    /// They are at work or have something else on that evening.
+    NoTime,
+    /// They have been had in so often that they would be ashamed to come again.
+    TooOften,
+    /// There are guests enough, or things to answer.
+    TooMany,
+    /// Nobody of the two households is with the other.
+    NobodyThere,
+    /// They do not like it well enough.
+    NotWanted,
+    /// There is no wall left for it.
+    NoRoom,
+    /// A guest does not do that.
+    OnlyHosts,
 }
 
 impl fmt::Display for Refusal {
@@ -202,6 +252,13 @@ impl fmt::Display for Refusal {
             Self::NeedsPicture => "choose a picture first",
             Self::TooManyPictures => "there are enough pictures",
             Self::TooMuch => "that is too much at once",
+            Self::NoTime => "they have no time that evening",
+            Self::TooOften => "they feel they should ask you first, after so many evenings",
+            Self::TooMany => "that would be too many",
+            Self::NobodyThere => "somebody of one home has to be at the other's",
+            Self::NotWanted => "they do not like it well enough",
+            Self::NoRoom => "there is no wall left for it",
+            Self::OnlyHosts => "a guest does not do that",
         })
     }
 }
@@ -273,6 +330,56 @@ pub enum Event {
         household: HouseholdId,
         kind: Key,
         worth: i32,
+    },
+    /// Somebody was let in at another home.
+    CameOver {
+        guest: PersonId,
+        host: HouseholdId,
+        asked: bool,
+    },
+    TurnedAway {
+        guest: PersonId,
+        host: HouseholdId,
+        because: Closed,
+    },
+    /// A guest took their leave, and how it was.
+    WentHome {
+        guest: PersonId,
+        host: HouseholdId,
+        went: i8,
+    },
+    /// Somebody said they would come.
+    Asked {
+        by: PersonId,
+        guest: PersonId,
+        at: u64,
+    },
+    DidNotCome {
+        guest: PersonId,
+        host: HouseholdId,
+    },
+    /// Something made in one home hangs in another now.
+    Handed {
+        from: HouseholdId,
+        to: HouseholdId,
+        maker: String,
+        terms: Terms,
+        price: i32,
+    },
+    /// A household would let another have something, and waits for an answer.
+    Offered {
+        to: HouseholdId,
+        from: HouseholdId,
+        terms: Terms,
+    },
+    /// Something lent has come back.
+    BroughtBack {
+        to: HouseholdId,
+    },
+    /// A household nobody plays bought something.
+    Furnished {
+        household: HouseholdId,
+        kind: Key,
     },
 }
 
@@ -553,6 +660,29 @@ impl World {
                 home.ok_or(Refusal::Unknown)?.fare = *fare;
                 Ok(())
             }
+            Command::Ask { by, guest } => {
+                self.may_direct(player, *by)?;
+                self.ask_in(*by, *guest)
+            }
+            Command::Decline(person) => {
+                self.may_direct(player, *person)?;
+                self.decline(*person)
+            }
+            Command::SendHome(guest) => {
+                let visit = self.person(*guest).ok_or(Refusal::Unknown)?.visit;
+                if visit.is_none_or(|visit| visit.host != household) {
+                    return Err(Refusal::NotYours);
+                }
+                self.send_home(*guest)
+            }
+            Command::Door(welcome) => {
+                let home = self.state.households.get_mut(&household);
+                home.ok_or(Refusal::Unknown)?.welcome = *welcome;
+                Ok(())
+            }
+            Command::Hand { object, to, terms } => self.hand(household, *object, *to, *terms),
+            Command::CallBack(object) => self.call_back(household, *object),
+            Command::Answer { object, takes } => self.answer(household, *object, *takes),
         }
     }
 
@@ -567,7 +697,9 @@ impl World {
         }
         let task = person.task(what, Why::Told, Some(player), step);
         // Their own ideas give way, unless they are off to work.
-        let own = |task: &Task| task.by.is_none() && task.why != Why::Duty;
+        let own = |task: &Task| {
+            task.by.is_none() && !matches!(task.why, Why::Duty | Why::Asked | Why::Late)
+        };
         let before = person.queue.len();
         let first = person.queue.first().is_some_and(own);
         person.queue.retain(|task| !own(task));
@@ -583,6 +715,9 @@ impl World {
         let person = self.person(id).ok_or(Refusal::Unknown)?;
         let home = person.lot().ok_or(Refusal::NotPossible)?;
         let lot = self.lot(home).ok_or(Refusal::Unknown)?;
+        // Who may do what in a home that is not theirs is an open question (Atlas); it is answered
+        // here, in [`World::is_for_guests`] and nowhere else.
+        let guest = lot.owner != Some(person.household);
         let has = |object: ObjectId| lot.object(&self.catalogue, object).ok_or(Refusal::Unknown);
         match *what {
             Activity::Use { object, offer } => {
@@ -590,8 +725,14 @@ impl World {
                 let offer = kind.offers.get(usize::from(offer));
                 let offer = offer.ok_or(Refusal::Unknown)?;
                 offer.verb.as_ref().ok_or(Refusal::NotPossible)?;
+                if guest && !Self::is_for_guests(offer) {
+                    return Err(Refusal::OnlyHosts);
+                }
             }
             Activity::Cook { hob: object } | Activity::Snack { store: object } => {
+                if guest {
+                    return Err(Refusal::OnlyHosts);
+                }
                 object.map(has).transpose()?;
             }
             Activity::Eat { meal: thing } | Activity::Clear { thing } => {
@@ -613,6 +754,16 @@ impl World {
                     return Err(Refusal::InTheWay);
                 }
             }
+            Activity::Visit { to } => {
+                self.home_of(to).ok_or(Refusal::Unknown)?;
+                let there = person.visit.is_some_and(|visit| visit.host == to);
+                if to == person.household || there {
+                    return Err(Refusal::NotPossible);
+                }
+            }
+            Activity::GoHome => {
+                person.visit.ok_or(Refusal::NotPossible)?;
+            }
             Activity::Work | Activity::Drop | Activity::Linger => {
                 return Err(Refusal::NotPossible);
             }
@@ -633,6 +784,19 @@ impl World {
         }
         if at == 0 {
             self.settle(id);
+        }
+        // Whoever is kept from going out does not go, and whoever is kept from leaving stays on.
+        let later = self.state.step + 45 * MINUTE;
+        if gone.why == Why::Asked {
+            let _ = self.decline(id);
+        } else if gone.why == Why::Late
+            && let Some(visit) = self
+                .state
+                .people
+                .get_mut(&id)
+                .and_then(|p| p.visit.as_mut())
+        {
+            visit.until = visit.until.max(later);
         }
         Ok(())
     }
@@ -728,6 +892,7 @@ impl World {
         self.state.step += 1;
         if self.state.step.is_multiple_of(HOUR) {
             self.hour_of_money();
+            self.hour_of_street();
         }
         if self.state.step.is_multiple_of(30 * MINUTE) {
             self.spoil();

@@ -2,12 +2,14 @@
 //! troubles them. Always on the screen, so short.
 
 use household_sim::catalogue::{Need, Service, Skill};
-use household_sim::home::{LotId, ThingKind};
-use household_sim::person::{Deed, LOW, Moment, Person, PersonId, Trait, Whereabouts};
+use household_sim::home::{HouseholdId, LotId, ThingKind};
+use household_sim::pass::Terms;
+use household_sim::person::{DAY, Deed, LOW, MINUTE, Moment, Person, PersonId, Trait, Whereabouts};
 use household_sim::purse::Fare;
+use household_sim::street::{Closed, Welcome};
 use household_sim::survey::Trouble;
 use household_sim::task::{Activity, Manner, Setback, Step, Task, Why};
-use household_sim::wish::{CHARM, CLOSE, DINNERS, GOOD, PICTURES, Wish};
+use household_sim::wish::{ABROAD, CHARM, CLOSE, DINNERS, EVENINGS, GOOD, PICTURES, Wish};
 use household_sim::work::{ENTRY, Hours, Line, Mark};
 use household_sim::world::World;
 
@@ -79,6 +81,13 @@ fn moment(what: Moment) -> &'static str {
         Moment::Debts => "worries about the debts",
         Moment::AmongFriends => "lives with a friend",
         Moment::BadBlood => "lives with somebody they cannot stand",
+        Moment::TurnedAway => "stood before a closed door",
+        Moment::GoodVisit => "had a good time next door",
+        Moment::PoorVisit => "was a poorly kept guest",
+        Moment::HadGuests => "liked having somebody in",
+        Moment::Overrun => "would rather have had their peace",
+        Moment::Valued => "has something hanging next door",
+        Moment::FriendNearby => "has a friend close by",
     }
 }
 
@@ -119,6 +128,8 @@ pub fn wish(world: &World, what: Wish) -> String {
             let name = world.person(other).map_or("somebody", |p| &p.name);
             format!("to be close to {name}")
         }
+        Wish::Guests => "good dinners with guests".into(),
+        Wish::Hung => "to have pictures in other homes".into(),
     }
 }
 
@@ -149,6 +160,8 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
         Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
         Wish::Show => format!("{has} of {PICTURES} hang here, quality {GOOD} or more"),
         Wish::Table => format!("{has} of {DINNERS}: all in one room, quality {GOOD}"),
+        Wish::Guests => format!("{has} of {EVENINGS}: a guest at the table, quality {GOOD}"),
+        Wish::Hung => format!("{has} of {ABROAD} hang next door, quality {GOOD} or more"),
         Wish::Friend(_) => format!("both think well of each other: {has} of {CLOSE}"),
     }
 }
@@ -163,8 +176,74 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::LeftDishes => "left the dishes",
         Deed::Woke => "woke them up",
         Deed::Taught => "showed them something",
-        Deed::Nothing => "seldom together now",
+        Deed::HadThemIn => "good evenings there",
+        Deed::AteTogether => "dinners together",
+        Deed::PoorWelcome => "a poor welcome",
+        Deed::CameOver => "came to see them",
+        Deed::TurnedAway => "sent them away",
+        Deed::StoodUp => "asked them and was out",
+        Deed::DidNotCome => "did not come",
+        Deed::GaveSomething => "gave them something",
+        Deed::LentSomething => "lent them something",
+        Deed::WantedMoney => "wanted money for it",
     }
+}
+
+/// What somebody remembers another for, what weighs most first.
+pub fn past(person: &Person, other: PersonId) -> String {
+    let feeling = person.feelings.get(&other);
+    let mut all = feeling.map_or(Vec::new(), |feeling| feeling.past.clone());
+    all.sort_by_key(|past| -past.weight.abs());
+    let all: Vec<&str> = all.iter().take(3).map(|past| deed(past.deed)).collect();
+    if all.is_empty() {
+        "nothing between them yet".into()
+    } else {
+        all.join(", ")
+    }
+}
+
+pub fn household(world: &World, id: HouseholdId) -> String {
+    let home = world.state.households.get(&id);
+    home.map_or("somebody".into(), |home| home.name.clone())
+}
+
+pub fn terms(terms: Terms) -> &'static str {
+    match terms {
+        Terms::Give => "Give",
+        Terms::Lend => "Lend",
+        Terms::Sell => "Sell",
+    }
+}
+
+pub fn welcome(welcome: Welcome) -> &'static str {
+    match welcome {
+        Welcome::Anybody => "Anybody",
+        Welcome::Friends => "Whom we like",
+        Welcome::Nobody => "Nobody",
+    }
+}
+
+/// Why nobody would let somebody in.
+pub fn closed(because: Closed) -> &'static str {
+    match because {
+        Closed::NobodyIn => "nobody is in",
+        Closed::Hour => "it is not the hour for it",
+        Closed::Door => "they do not let everybody in",
+        Closed::TooOften => "it is their turn to be asked",
+        Closed::Disliked => "they are not liked there",
+        Closed::Full => "there are guests enough",
+    }
+}
+
+/// A step as a day and a time: "Tuesday 18:30".
+pub fn moment_of(world: &World, step: u64) -> String {
+    let (day, minute) = (step / DAY, step % DAY / MINUTE);
+    let name = match day.checked_sub(world.day()) {
+        Some(0) => "today",
+        Some(1) => "tomorrow",
+        _ => DAYS[(day % 7) as usize],
+    };
+    format!("{name} {}", clock(minute))
 }
 
 fn mark(mark: Mark) -> &'static str {
@@ -278,6 +357,8 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
             }
         }
         Activity::Work => "go to work".into(),
+        Activity::Visit { to } => format!("go to {}", household(world, to)),
+        Activity::GoHome => "go home".into(),
         Activity::Go { .. } => "go there".into(),
         Activity::Drop => "drop asleep".into(),
         Activity::Linger => "look about".into(),
@@ -304,8 +385,26 @@ pub fn doing(world: &World, person: &Person) -> String {
         Whereabouts::Work { until, .. } => {
             return format!("At work until {}", clock(until * 6 / 60 % (24 * 60)));
         }
+        Whereabouts::Street { to, .. } => {
+            let owner = world.lot(to).and_then(|lot| lot.owner);
+            return match owner {
+                Some(owner) if owner != person.household => {
+                    format!("On the way to {}", household(world, owner))
+                }
+                _ => "On the way home".into(),
+            };
+        }
         Whereabouts::Lot(lot) => lot,
     };
+    if let Some(visit) = person.visit {
+        let there = household(world, visit.host);
+        return format!("At {there}: {}", lower(&busy(world, person, lot)));
+    }
+    busy(world, person, lot)
+}
+
+/// What they do where they are.
+fn busy(world: &World, person: &Person, lot: LotId) -> String {
     let heard = person.heeds.and_then(|by| world.person(by));
     let Some(task) = person.queue.first() else {
         return "Looking about".into();
@@ -359,6 +458,8 @@ pub fn doing(world: &World, person: &Person) -> String {
             }
         }
         Activity::Work => "Leaving for work".into(),
+        Activity::Visit { .. } => "Setting out".into(),
+        Activity::GoHome => "Taking leave".into(),
         Activity::Go { .. } => "Standing there as told".into(),
         Activity::Drop => "Asleep on the floor".into(),
         Activity::Linger => "Looking about".into(),
@@ -373,6 +474,9 @@ pub fn why(task: &Task) -> &'static str {
         Why::Habit => "nothing presses",
         Why::Duty => "work begins soon",
         Why::Chore => "it has to be done",
+        Why::Asked => "they are expected",
+        Why::Late => "it is time to go",
+        Why::Called => "called to the table",
     }
 }
 
@@ -416,9 +520,10 @@ pub fn mood(mood: i32) -> &'static str {
 }
 
 pub fn relation(world: &World, person: &Person, other: PersonId) -> &'static str {
-    let feeling = person.feelings.get(&other).copied().unwrap_or_default();
+    let feeling = person.feelings.get(&other);
+    let feeling = feeling.map_or((0, 0), |f| (f.liking, f.known));
     let family = world.person(other).is_some();
-    match (feeling.liking, feeling.known) {
+    match feeling {
         _ if !family => "somebody from before",
         (_, ..15) => "hardly knows",
         (..-40, _) => "cannot stand",

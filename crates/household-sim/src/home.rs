@@ -3,6 +3,7 @@
 
 use crate::catalogue::{Catalogue, Key, Kind, Place, Posture};
 use crate::grid::{Cell, Edge, Spot, TILE, Tile, Turn};
+use crate::pass::Loan;
 use crate::person::PersonId;
 use crate::picture::PictureId;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -81,6 +82,8 @@ pub struct Object {
     pub picture: Option<PictureId>,
     /// Who made it, if it was not bought.
     pub made: Option<Made>,
+    /// Whose it is, if it is only lent.
+    pub loan: Option<Loan>,
 }
 
 /// Something people made themselves.

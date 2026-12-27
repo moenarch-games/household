@@ -248,6 +248,7 @@ pub fn run(args: &Args) -> Result<(), String> {
             "help" => game.pressed(Press::Help),
             "files" => game.pressed(Press::Files),
             "purse" => game.pressed(Press::Purse),
+            "street" => game.pressed(Press::Street),
             "life" => game.pressed(Press::Life(true)),
             "work" => {
                 let id = game.selected().ok_or("--open work needs --select")?;

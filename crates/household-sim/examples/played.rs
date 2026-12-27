@@ -185,8 +185,9 @@ fn follow(world: &mut World, id: PersonId, ids: &[PersonId]) {
             let manner = Manner::Listen;
             tell(world, id, Activity::Talk { with, manner });
         }
-        // A room is built, not told; here only when there is money to spare.
-        Wish::Room => {
+        // A room is built, not told; here only when there is money to spare. And this home stands
+        // alone: `--example street` has the neighbours.
+        Wish::Room | Wish::Guests | Wish::Hung => {
             let _ = ids;
         }
     }

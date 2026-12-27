@@ -5,6 +5,7 @@ use crate::catalogue::{Catalogue, Key, Skill};
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{HouseholdId, Lot, LotId};
 use crate::person::{Look, Person, PersonId, Trait};
+use crate::save::Home;
 use crate::wish::{Wish, Wished};
 use crate::work::{Job, Line};
 use crate::world::{PlayerId, Refusal, Speed, World};
@@ -287,6 +288,30 @@ pub fn start(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
         .expect("the household is there");
     if let Some(seat) = world.state.players.get_mut(&player) {
         seat.wish = Speed::Normal;
+    }
+    world
+}
+
+/// The other homes of a new game's street. They are files like those players write of theirs, and
+/// anybody's home can stand there instead; `--example homes` builds these.
+pub const NEIGHBOURS: [&str; 3] = [
+    include_str!("../homes/narrow.json"),
+    include_str!("../homes/workshop.json"),
+    include_str!("../homes/bare.json"),
+];
+
+/// A new game: the first home, and three others down the street that see to themselves.
+///
+/// # Panics
+///
+/// Never: a test reads the homes.
+#[must_use]
+pub fn street(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
+    let mut world = start(seed, player, catalogue);
+    for text in NEIGHBOURS {
+        let home = Home::read(text, world.catalogue()).expect("the game's own homes are sound");
+        let at = world.next_plot(home.lot.size);
+        world.settle_home(home, at);
     }
     world
 }

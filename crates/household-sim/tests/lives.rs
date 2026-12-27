@@ -296,8 +296,8 @@ fn nobody_teaches_whom_they_do_not_like() {
     }
     assert!(it.person(ines).skill(Skill::Painting) > before);
     it.run(HOUR);
-    let over = it.person(ines).feelings[&marlo].over;
-    assert!(over.is_some(), "she remembers him for something");
+    let past = &it.person(ines).feelings[&marlo].past;
+    assert!(!past.is_empty(), "she remembers him for something");
     // The other way round there is nothing to show.
     let nothing = Activity::Talk {
         with: ines,
@@ -377,8 +377,8 @@ fn what_is_eaten_is_remembered() {
     assert!(food(&mut fine) > food(&mut plain) * 2);
     let deeds = |it: &Lives| -> Vec<Deed> {
         let all = it.world.state.people.values();
-        all.flat_map(|p| p.feelings.values().filter_map(|f| f.over))
-            .collect()
+        let past = all.flat_map(|p| p.feelings.values().flat_map(|f| &f.past));
+        past.map(|past| past.deed).collect()
     };
     assert!(!deeds(&fine).is_empty());
 }

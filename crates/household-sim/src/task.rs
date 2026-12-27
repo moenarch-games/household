@@ -3,7 +3,7 @@
 
 use crate::catalogue::{Movement, Need, Prop};
 use crate::grid::Spot;
-use crate::home::{ObjectId, ThingId};
+use crate::home::{HouseholdId, ObjectId, ThingId};
 use crate::person::PersonId;
 use crate::world::PlayerId;
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,12 @@ pub enum Activity {
         manner: Manner,
     },
     Work,
+    /// Goes to see another household.
+    Visit {
+        to: HouseholdId,
+    },
+    /// Takes leave where they are a guest.
+    GoHome,
     /// Goes somewhere and stands there.
     Go {
         to: Spot,
@@ -86,6 +92,12 @@ pub enum Why {
     Duty,
     /// It has to be done.
     Chore,
+    /// They said they would come.
+    Asked,
+    /// They have been a guest for long enough, or have to be elsewhere.
+    Late,
+    /// Somebody calls them to the table.
+    Called,
 }
 
 /// Where one has to be for a step.

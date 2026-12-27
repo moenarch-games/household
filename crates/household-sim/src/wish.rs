@@ -20,8 +20,12 @@ pub enum Wish {
     Show,
     /// Good dinners with everybody at the table.
     Table,
-    /// To be close to somebody.
+    /// To be close to somebody, here or in another home.
     Friend(PersonId),
+    /// Good dinners at home with somebody from another.
+    Guests,
+    /// To have good pictures of theirs hang in other homes.
+    Hung,
 }
 
 /// A wish and how far it has come.
@@ -46,6 +50,9 @@ pub struct Met {
 
 pub const DINNERS: u8 = 8;
 pub const PICTURES: i32 = 5;
+/// Dinners with guests, and pictures in other homes.
+pub const EVENINGS: u8 = 4;
+pub const ABROAD: i32 = 3;
 /// How good a dinner or a picture has to be.
 pub const GOOD: i16 = 60;
 /// How charming a room of one's own is to be.
@@ -102,6 +109,11 @@ impl World {
             }
             Wish::Show => (self.shown(id, person).min(PICTURES), PICTURES),
             Wish::Table => (i32::from(wished.count), i32::from(DINNERS)),
+            Wish::Guests => (i32::from(wished.count), i32::from(EVENINGS)),
+            Wish::Hung => (
+                self.hung_elsewhere(id, person.household).min(ABROAD),
+                ABROAD,
+            ),
             Wish::Friend(other) => {
                 let back = self.person(other).map_or(0, |other| other.liking(id));
                 (person.liking(other).min(back).clamp(0, CLOSE), CLOSE)
@@ -132,14 +144,24 @@ impl World {
             .count() as i32
     }
 
+    /// Good pictures at home that carry their name, for whoever does not know their number.
+    pub(crate) fn shown_by_name(&self, person: &Person) -> i32 {
+        let lot = self.home_of(person.household).and_then(|lot| self.lot(lot));
+        let objects = lot.into_iter().flat_map(|lot| lot.objects.values());
+        let theirs = objects.filter_map(|object| object.made.as_ref());
+        theirs
+            .filter(|made| made.name == person.name && made.quality >= GOOD)
+            .count() as i32
+    }
+
     /// The skill somebody wants or needs to have more of.
     #[must_use]
     pub fn strives_for(&self, person: &Person, skill: Skill) -> bool {
         let wish = person.wish.is_some_and(|wished| match wished.what {
             Wish::Skill(s, _) => s == skill,
             Wish::Post(line, _) => line.skill() == Some(skill),
-            Wish::Show => skill == Skill::Painting,
-            Wish::Table => skill == Skill::Cooking && person.skill(skill) < 60,
+            Wish::Show | Wish::Hung => skill == Skill::Painting,
+            Wish::Table | Wish::Guests => skill == Skill::Cooking && person.skill(skill) < 60,
             Wish::Room | Wish::Friend(_) => false,
         });
         let work = person.job.as_ref().is_some_and(|job| {
@@ -172,7 +194,7 @@ impl World {
             person.feel(Moment::Fulfilled, None, now);
             // Whoever is fond of them is glad with them.
             for other in self.state.people.values_mut() {
-                if other.household == person.household && other.liking(id) >= 40 {
+                if other.liking(id) >= 40 {
                     other.feel(Moment::GladFor, Some(id), now);
                 }
             }
@@ -257,6 +279,26 @@ impl World {
         if easel && self.shown(id, person) < PICTURES {
             let weight = is(Trait::Creative, 5) + person.skill(Skill::Painting) / 25;
             all.push((Wish::Show, weight));
+        }
+        // Some wishes need somebody next door.
+        let near: Vec<(PersonId, i32)> = (self.state.people.iter())
+            .filter(|(_, other)| other.household != person.household)
+            .map(|(&other, _)| (other, person.liking(other)))
+            .collect();
+        if !near.is_empty() {
+            let weight = 2 + is(Trait::Gourmand, 2) + is(Trait::Sociable, 3);
+            all.push((Wish::Guests, (weight - is(Trait::Reserved, 2)).max(0)));
+            let known = |id| person.feelings.get(&id).is_some_and(|f| f.known >= 6);
+            let best = near
+                .iter()
+                .filter(|&&(id, liking)| known(id) && (0..CLOSE - 20).contains(&liking));
+            if let Some(&(other, _)) = best.max_by_key(|&&(id, liking)| (liking, id)) {
+                all.push((Wish::Friend(other), 2 + is(Trait::Sociable, 3)));
+            }
+            if easel && self.hung_elsewhere(id, person.household) < ABROAD {
+                let weight = is(Trait::Creative, 3) + person.skill(Skill::Painting) / 20;
+                all.push((Wish::Hung, weight));
+            }
         }
         // Nobody wants the same twice running.
         let before = person

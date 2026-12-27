@@ -132,11 +132,19 @@ impl World {
         person.shuns.retain(|&(_, until)| until > now);
         self.wear(person);
         let Some(home) = person.lot() else {
-            self.work(id, person);
+            match person.at {
+                Whereabouts::Street { to, until } if now >= until => self.arrive(id, person, to),
+                Whereabouts::Work { .. } => self.work(id, person),
+                _ => {}
+            }
             return;
         };
         self.suffer(id, person, home);
         self.duty(id, person, home);
+        self.appointment(id, person, home);
+        if now.is_multiple_of(3 * MINUTE) {
+            self.time_to_go(id, person, home);
+        }
         if person.queue.is_empty() {
             if now >= person.thought + MINUTE / 2 {
                 person.thought = now;
@@ -173,7 +181,9 @@ impl World {
         };
         let task = person.queue.first();
         let busy = task.is_some_and(|task| {
-            task.by.is_some() || task.why == Why::Duty || task.acting().is_some_and(settled)
+            task.by.is_some()
+                || matches!(task.why, Why::Duty | Why::Asked | Why::Late | Why::Called)
+                || task.acting().is_some_and(settled)
         });
         if !busy && let Some(way) = unit(person.spot.to(talker.spot)) {
             person.facing = way;
@@ -183,7 +193,7 @@ impl World {
 
     fn wear(&self, person: &mut Person) {
         let asleep = self.is_asleep(person);
-        let out = person.lot().is_none();
+        let out = person.is_at_work();
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
@@ -247,8 +257,10 @@ impl World {
         let step = self.state.step;
         if dirt >= if person.is(Trait::Careless) { 7 } else { 3 } {
             person.feel(Moment::Mess, None, step);
+            person.sees(-1);
         } else if !plan.rooms[room].outdoors && plan.rooms[room].charm >= 7 {
             person.feel(Moment::NiceRoom, None, step);
+            person.sees(1);
         }
     }
 
@@ -303,7 +315,12 @@ impl World {
             let Some(their) = self.state.people.get(&other) else {
                 continue;
             };
-            let rests = 8 * person.alike(their);
+            // What one remembers of somebody bears on what one thinks of them.
+            let past = person.feelings.get_mut(&other).map_or(0, |feeling| {
+                feeling.fade();
+                feeling.history()
+            });
+            let rests = 8 * person.alike(their) + past;
             let liking = person.liking(other);
             let by = match liking - rests {
                 50.. => -2,
@@ -311,14 +328,7 @@ impl World {
                 0 => 0,
                 _ => 1,
             };
-            if by < 0 {
-                person.like(other, by, 0);
-                if liking >= 40 && liking + by < 40 {
-                    person.remember(other, 0, Deed::Nothing);
-                }
-            } else {
-                person.like(other, by, 0);
-            }
+            person.like(other, by, 0);
         }
         // Whom one lives with colours every day.
         let now = self.state.step;
@@ -334,6 +344,13 @@ impl World {
         }
         if enemy.is_some() {
             person.feel(Moment::BadBlood, enemy, now);
+        }
+        let near = self.state.people.iter().find(|&(&other, them)| {
+            let close = crate::wish::CLOSE;
+            them.household != home && person.liking(other) >= close && them.liking(id) >= close
+        });
+        if let Some((&near, _)) = near {
+            person.feel(Moment::FriendNearby, Some(near), now);
         }
     }
 
@@ -395,6 +412,9 @@ impl World {
     }
 
     pub(crate) fn leave_for_work(&mut self, id: PersonId, person: &mut Person, home: LotId) {
+        // Whoever goes to work from a neighbour's comes back to their own home.
+        self.part(id, person);
+        let home = self.home_of(person.household).unwrap_or(home);
         let day = self.day();
         let to = person.job.as_ref().map_or(0, Job::leaves);
         let late = -self.due_at_work(person).unwrap_or(0);
@@ -442,7 +462,8 @@ impl World {
             };
             person.needs.of(need) < dire && !served.iter().any(|&(n, by)| n == need && by > 0)
         };
-        let own = task.by.is_none() && task.why != Why::Duty && task.what != Activity::Drop;
+        let bound = matches!(task.why, Why::Duty | Why::Asked | Why::Late);
+        let own = task.by.is_none() && !bound && task.what != Activity::Drop;
         let linger = task.what == Activity::Linger && person.needs.worst().1 < LOW;
         if own && (linger || Need::ALL.into_iter().any(presses)) {
             // Only for something that helps: nobody wakes up to find there is no toilet.
@@ -475,6 +496,7 @@ impl World {
             Activity::Eat { meal: thing } | Activity::Clear { thing } => Some(Shun::Thing(thing)),
             Activity::Cook { .. } => Some(Shun::Service(crate::catalogue::Service::Hob)),
             Activity::Snack { .. } => Some(Shun::Service(crate::catalogue::Service::ColdStore)),
+            Activity::Visit { to } => Some(Shun::Home(to)),
             _ => None,
         };
         if let Some(shun) = shun {

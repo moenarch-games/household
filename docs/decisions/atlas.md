@@ -59,6 +59,9 @@ correction.
 - **Q6** What may one do in somebody else's home? *Interim:* look at it. Only its own players may
   direct a household's people or build. *Recommendation:* visitors may use and talk but not take,
   break or build; the hosts can give more to single players, and can always send somebody home.
+  *Since 2026-12-27:* that recommendation is what is implemented for now. A guest may sit, eat what is
+  on the table, read, watch, use the toilet, talk and show or be shown something; beds, the kitchen,
+  the shower, and earning with what stands there are the household's. Hosts send guests home.
 - **Q7** Does the player direct a household from above, or are they one person in it? *Interim:* from
   above, any of the household's people. *Recommendation:* keep this alone; on a server let each
   player also choose one person as theirs, whom only they direct.
@@ -114,7 +117,9 @@ correction.
   well they suit each other when nothing happens, and the last thing that moved it: a talk, a dinner,
   dishes left standing, being woken, being shown something. Whoever likes another too little shows
   them nothing, and cooks for nobody they cannot stand. *Recommendation:* later a few remembered
-  events for each pair in place of only the last, once people meet across households.
+  events for each pair in place of only the last, once people meet across households. *Since
+  2026-12-27:* that is what is implemented: up to four things each remembers of another, the weightiest
+  stay longest, each fades, and all of them are shown. Sharing a table counts for everybody at it.
 - **Q20.i6** Does what is not practised fade? *Interim:* after five days without it, slowly, and the
   higher the skill the faster; and after two hours in a day more of the same teaches little.
   *Recommendation:* keep both. They are what makes nobody good at everything.
@@ -126,3 +131,35 @@ correction.
   shows either a landscape the game draws or one of the player's pictures as its motif. The street
   buys them too, for less with each one sold in a short time. *Recommendation:* the same rule for the
   next things made at home (a shelf, a dish for the street, a song), before the imports of Q3 widen.
+- **Q23.i7** What is a street, and who lives in it? *Interim:* a new game has four homes on one clock:
+  the player's and three the game brings along as ordinary home files (a tidy couple, a painter and a
+  bus driver, and somebody alone with nearly nothing). An opened file moves in as a further home, and
+  the player can live at any of them. *Recommendation:* keep four; on a server every home belongs to
+  a player and the game's own fill what is empty.
+- **Q24.i7** Who decides whether people meet? *Interim:* people go next door by themselves when they
+  are lonely, bored, curious or wish for it; the household says who comes in unasked (anybody, friends,
+  nobody); a player can send somebody over or ask somebody for the next evening, and whoever is asked
+  answers for themselves, by liking, work and what is owed. *Recommendation:* keep it. On a server a
+  player's people should accept only what the player has allowed beforehand, as nobody may be there
+  to ask.
+- **Q25.i7** What does one household owe another? *Interim:* a visit counts one to three by what was
+  put on the table, a gift more, a loan one; it is forgotten by one a day. Whoever owes much is shy
+  of coming, is let in only by close friends, and pays a little more for what the other made.
+  *Recommendation:* keep it as the reason to host and not only to visit, and never show it as a score
+  beyond the words there are now.
+- **Q26.i7** On what terms do made things pass between homes? *Interim:* given, lent for two weeks or
+  sold, only while somebody of both is together. A gift wins the whole household, a loan a little, a
+  sale brings more than the street pays and cools things slightly. A home takes less the more it has
+  from the same hand, and one loan at a time from each neighbour. Another player's household is asked;
+  one nobody plays answers by taste and money. Only what people made can pass, not bought furniture.
+  *Recommendation:* keep it for the next made things (Q22.i6); for pictures players import, decide
+  first who is responsible for what hangs in somebody else's home (Q4).
+- **Q27.i7** May a household nobody plays change its home? *Interim:* yes, a little: it buys one useful
+  piece a day when the bills are covered, first something to do, then something to sit on, and builds
+  and sells nothing. One that is played is never touched. *Recommendation:* keep it for homes without
+  a player; the home of a player who is away should stay as they left it (Q21.i6), which needs the
+  server to know the difference.
+- **Q28.i7** Do wishes depend on other homes? *Interim:* two new ones do: dinner with guests at four
+  evenings, and three things of one's own hanging in other homes; and being close to somebody may be
+  about a neighbour. They cannot be met with the door shut. *Recommendation:* keep them, and let a
+  household on its own be offered none of them.

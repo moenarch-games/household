@@ -162,7 +162,15 @@ try {
   await page.mouse.move(480, 300);
   for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 400);
   await until("the whole lot", (s) => s.tiles[deep - 1].every(([, top]) => top < 500), 20);
-  await page.waitForTimeout(1500);
+  // The camera comes to rest slowly, and a corner is only where it was said to be once it has.
+  let last = "";
+  let still = 0;
+  await until("the camera at rest", (s) => {
+    const now = JSON.stringify(s.tiles);
+    still = now === last ? still + 1 : 0;
+    last = now;
+    return still >= 4;
+  }, 30);
   await page.mouse.move(...(await corner(4, deep - 1)));
   await page.mouse.down();
   await page.mouse.move(...(await corner(6, deep - 1)), { steps: 3 });
@@ -250,14 +258,19 @@ try {
   await press("CloseMenu");
   await until("the menu gone", (s) => !s.menu);
   if (!(await state()).street) await press("Street");
-  const ours = (await state()).at;
-  await press(/^LookIn\(/);
-  const there = await until("the home next door", (s) => s.at !== ours && s.people.length > 0);
+  const here = await state();
+  const others = here.neighbours.map((home) => home.id);
+  // The opened home is a copy of the first, and is called the same.
+  const next = here.neighbours.find((home) => home.name !== "The corner house");
+  await press(`LookIn(HouseholdId(${next.id}))`);
+  const there = await until("the home next door", (s) => s.at !== here.at && s.people.length > 0);
   console.log(`looked in at ${there.at}`);
   await page.waitForTimeout(1500);
   await picture("next-door");
-  await press(/^LookIn\(/);
-  await until("one's own home", (s) => s.at === ours);
+  const home = (z) => /^LookIn\(/.test(z.press) && !others.some((id) => z.press.includes(`(${id})`));
+  const back_home = await until("the way back", (s) => s.zones.some(home));
+  await press(back_home.zones.find(home).press);
+  await until("one's own home", (s) => s.at === here.at);
   delete two.zones;
   delete two.tiles;
   console.log(JSON.stringify(two));

@@ -223,7 +223,6 @@ try {
   await (await opened).setFiles({ name: "home.json", mimeType: "application/json", buffer: file });
   const two = await until("the home from the file", (s) => s.homes === back.homes + 1);
   await picture("neighbours");
-  await press("Files");
 
   // Every panel opens and shows what it is for.
   const opens = async (name, press_, shows) => {
@@ -234,7 +233,9 @@ try {
   };
   await opens("purse", "Purse", /^Fare\(/);
   await press("Purse");
-  if ((await state()).selected !== who.id) await press(`Person(PersonId(${who.id}))`);
+  // The player lives in the opened home now, whose people are others.
+  const now = await state();
+  if (!now.people.some((p) => p.id === now.selected)) await press(`Person(PersonId(${now.people[0].id}))`);
   await opens("life", "Life(true)", /^Work\(/);
   await opens("work", /^Work\(/, /^Choose\(/);
   await press("CloseMenu");

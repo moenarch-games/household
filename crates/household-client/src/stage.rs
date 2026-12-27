@@ -951,3 +951,74 @@ fn pose(view: &View, id: PersonId, person: &Person) -> Pose {
     }
     pose
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use household_sim::{catalogue::Catalogue, starter};
+
+    #[test]
+    fn walking_a_street_keeps_the_same_places_and_simulation() {
+        let mut sim = starter::street(1, crate::game::ME, Catalogue::own());
+        let mut control = starter::street(1, crate::game::ME, Catalogue::own());
+        let album = Album::new();
+        let mut shown = BTreeMap::<PersonId, (Pose, f32)>::new();
+        let mut stops = 0;
+        let mut turns = 0;
+        let mut metres = 0.0;
+        for _ in 0..600 {
+            let before = sim
+                .state
+                .people
+                .iter()
+                .map(|(id, p)| (*id, p.spot))
+                .collect();
+            sim.tick();
+            control.tick();
+            let view = View {
+                sim: &sim,
+                lot: LotId(0),
+                album: &album,
+                before: &before,
+                share: 1.0,
+                seconds: crate::TICK,
+                speed: 1.0,
+                walls: Walls::Cut,
+                yaw: 0.0,
+                marks: vec![],
+                lifted: None,
+            };
+            for (&id, person) in &sim.state.people {
+                let Some(lot) = person.lot() else { continue };
+                let target = pose(
+                    &View {
+                        lot,
+                        marks: vec![],
+                        ..view
+                    },
+                    id,
+                    person,
+                );
+                let (previous, phase) = shown.entry(id).or_insert((target, 0.0));
+                let uncorrected = previous.approach(target, crate::TICK, 1.0, None, &mut 0.0);
+                let actual = previous.approach(target, crate::TICK, 1.0, Some(1.25), phase);
+                assert_eq!(uncorrected, actual);
+                if actual.movement == Movement::Walk {
+                    metres += previous.at.distance(actual.at);
+                    if (actual.yaw - previous.yaw).abs() > 0.05 {
+                        turns += 1;
+                    }
+                } else if previous.movement == Movement::Walk {
+                    stops += 1;
+                }
+                *previous = actual;
+            }
+        }
+        assert_eq!(sim.hash(), control.hash());
+        eprintln!(
+            "{metres} m, {turns} turning ticks, {stops} stops, hash {}",
+            sim.hash()
+        );
+        assert!(metres > 1.0 && turns > 0 && stops > 0);
+    }
+}

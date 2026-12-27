@@ -1,6 +1,8 @@
 //! Somebody's body: where it is between two steps of the simulation, which movement it is in, and
 //! how one movement passes into the next. It only shows what the simulation says.
 
+mod stride;
+
 use crate::models::Models;
 use crate::stage::{Drawn, instance, linear};
 use household_sim::catalogue::{Movement, Posture};
@@ -36,6 +38,9 @@ pub struct Figure {
     body: String,
     held: Option<(&'static str, Vec<Drawn>)>,
     shown: Pose,
+    /// One cycle of the fitted walk, in metres. Loading a prop keeps the same support phase.
+    stride: Option<f32>,
+    phase: f32,
     /// Seconds into the movement.
     time: f32,
     pose: Vec<Transform>,
@@ -85,11 +90,50 @@ fn towards(from: f32, to: f32) -> f32 {
     (to - from + turn / 2.0).rem_euclid(turn) - turn / 2.0
 }
 
+impl Pose {
+    pub(crate) fn approach(
+        self,
+        to: Pose,
+        seconds: f32,
+        quick: f32,
+        stride: Option<f32>,
+        phase: &mut f32,
+    ) -> Self {
+        // A body goes where it is wanted at a walk, and never jumps but across the lot.
+        let gap = to.at - self.at;
+        let step = 2.2 * quick * seconds;
+        let far = gap.length();
+        let at = if far > 3.0 || far <= step {
+            to.at
+        } else {
+            self.at + gap * (step / far)
+        };
+        let turn = towards(self.yaw, to.yaw);
+        let most = 7.0 * quick * seconds;
+        if let Some(stride) = stride {
+            if to.movement == Movement::Walk {
+                *phase = stride::advance(*phase, self.at, at, stride);
+            } else if far > 3.0 {
+                *phase = 0.0;
+            }
+        }
+        Pose {
+            at,
+            yaw: self.yaw + turn.clamp(-most, most),
+            ..to
+        }
+    }
+}
+
 impl Figure {
     pub fn new(world: &mut World, models: &mut Models, look: &Look, pose: Pose) -> Self {
         let body = look.body.as_str().replace("body.", "person.");
         let mut parts = Vec::new();
         let skin = models.skeleton(&format!("{body}.skin")).cloned();
+        let stride = skin.as_ref().and_then(|skeleton| {
+            let clips = models.clips.get(&body)?;
+            stride::measure(skeleton, find(clips, "walk")?)
+        });
         let skin = skin.map(|skeleton| world.add_skin(&skeleton.rest_palette()));
         let mut add = |name: &str, tint: Option<[u8; 3]>| {
             for layer in models.look(world, name) {
@@ -116,6 +160,8 @@ impl Figure {
             held: None,
             shown: pose,
             time: 0.0,
+            stride,
+            phase: 0.0,
             pose: Vec::new(),
             from: Vec::new(),
             fade: 0.0,
@@ -143,22 +189,10 @@ impl Figure {
             self.time = 0.0;
         }
         let quick = speed.max(1.0);
-        // A body goes where it is wanted at a walk, and never jumps but across the lot.
-        let gap = to.at - self.shown.at;
-        let step = 2.2 * quick * seconds;
-        let far = gap.length();
-        let at = if far > 3.0 || far <= step {
-            to.at
-        } else {
-            self.shown.at + gap * (step / far)
-        };
-        let turn = towards(self.shown.yaw, to.yaw);
-        let most = 7.0 * quick * seconds;
-        self.shown = Pose {
-            at,
-            yaw: self.shown.yaw + turn.clamp(-most, most),
-            ..to
-        };
+        self.shown = self
+            .shown
+            .approach(to, seconds, quick, self.stride, &mut self.phase);
+        let at = self.shown.at;
         let pace = if to.movement == Movement::Walk {
             quick
         } else {
@@ -189,7 +223,16 @@ impl Figure {
         let clips = models.clips.get(&self.body).map_or(&[][..], Vec::as_slice);
         if let Some(clip) = find(clips, name).or_else(|| find(clips, "stand")) {
             let long = clip.duration();
-            let time = if long > 0.0 { self.time % long } else { 0.0 };
+            let time = if self.shown.movement == Movement::Walk
+                && self.stride.is_some()
+                && clip.name() == name
+            {
+                self.phase * long
+            } else if long > 0.0 {
+                self.time % long
+            } else {
+                0.0
+            };
             let _ = clip.sample(time, &mut self.pose);
         }
         // Seats and beds differ in height; the clips are for one.

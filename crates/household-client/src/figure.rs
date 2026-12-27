@@ -1,6 +1,7 @@
 //! Somebody's body: where it is between two steps of the simulation, which movement it is in, and
 //! how one movement passes into the next. It only shows what the simulation says.
 
+mod seat;
 mod stride;
 
 use crate::models::Models;
@@ -260,6 +261,9 @@ impl Figure {
         };
         if let Some(root) = self.pose.first_mut() {
             root.translation.y += lift;
+        }
+        if self.shown.posture == Posture::Sit && find(clips, name).is_some() {
+            seat::fit(skeleton, &mut self.pose, &mut self.palette, lift);
         }
         if self.fade > 0.0 && self.from.len() == self.pose.len() {
             let new = self.pose.clone();

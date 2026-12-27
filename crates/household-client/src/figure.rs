@@ -111,7 +111,10 @@ impl Pose {
         let turn = towards(self.yaw, to.yaw);
         let most = 7.0 * quick * seconds;
         if let Some(stride) = stride {
-            if to.movement == Movement::Walk {
+            // The final accepted step can arrive with the standing posture.
+            if to.movement == Movement::Walk
+                || (self.movement == Movement::Walk && to.movement == Movement::Stand)
+            {
                 *phase = stride::advance(*phase, self.at, at, stride);
             } else if far > 3.0 {
                 *phase = 0.0;
@@ -183,23 +186,8 @@ impl Figure {
         seconds: f32,
         speed: f32,
     ) {
-        if clip(&to) != clip(&self.shown) {
-            self.from.clone_from(&self.pose);
-            self.fade = 1.0;
-            self.time = 0.0;
-        }
-        let quick = speed.max(1.0);
-        self.shown = self
-            .shown
-            .approach(to, seconds, quick, self.stride, &mut self.phase);
+        self.advance(to, seconds, speed);
         let at = self.shown.at;
-        let pace = if to.movement == Movement::Walk {
-            quick
-        } else {
-            quick.sqrt()
-        };
-        self.time += seconds * pace;
-        self.fade = (self.fade - seconds / BLEND * quick.sqrt()).max(0.0);
         let place = Mat4::from_rotation_translation(Quat::from_rotation_y(self.shown.yaw), at);
         if self.skin.is_some() {
             self.pose_skin(world, models);
@@ -218,9 +206,33 @@ impl Figure {
         else {
             return;
         };
+        let clips = models.clips.get(&self.body).map_or(&[][..], Vec::as_slice);
+        self.sample(skeleton, clips);
+        world.set_skin(skin, &self.palette);
+    }
+
+    fn advance(&mut self, to: Pose, seconds: f32, speed: f32) {
+        if clip(&to) != clip(&self.shown) {
+            self.from.clone_from(&self.pose);
+            self.fade = 1.0;
+            self.time = 0.0;
+        }
+        let quick = speed.max(1.0);
+        self.shown = self
+            .shown
+            .approach(to, seconds, quick, self.stride, &mut self.phase);
+        let pace = if to.movement == Movement::Walk {
+            quick
+        } else {
+            quick.sqrt()
+        };
+        self.time += seconds * pace;
+        self.fade = (self.fade - seconds / BLEND * quick.sqrt()).max(0.0);
+    }
+
+    fn sample(&mut self, skeleton: &render_engine_animation::Skeleton, clips: &[Clip]) {
         self.pose = skeleton.rest_pose();
         let name = clip(&self.shown);
-        let clips = models.clips.get(&self.body).map_or(&[][..], Vec::as_slice);
         if let Some(clip) = find(clips, name).or_else(|| find(clips, "stand")) {
             let long = clip.duration();
             let time = if self.shown.movement == Movement::Walk
@@ -255,7 +267,6 @@ impl Figure {
             let _ = blend_poses(&new, &self.from, eased, &mut self.pose);
         }
         skeleton.palette_into(&self.pose, &mut self.palette);
-        world.set_skin(skin, &self.palette);
     }
 
     /// Blocks for a body, until the kit is there.

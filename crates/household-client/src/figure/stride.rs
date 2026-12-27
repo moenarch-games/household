@@ -88,3 +88,116 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod comparison {
+    use super::super::{Figure, Movement, Pose, Posture, find};
+    use super::*;
+    use household_sim::{catalogue::Catalogue, starter};
+
+    #[test]
+    #[ignore = "requires scripts/fetch-kit.sh"]
+    fn stop_turn_and_resume_on_the_street_skins() {
+        let sim = starter::street(1, crate::game::ME, Catalogue::own());
+        let kit = crate::release::read(render_engine_kits::texture::Encoding::Rgba8).unwrap();
+        let mut results = Vec::new();
+        for (body, clips) in &kit.clips {
+            let skin = kit.pieces[&format!("{body}.skin")]
+                .skeleton
+                .as_ref()
+                .unwrap();
+            let look = sim
+                .state
+                .people
+                .values()
+                .map(|p| &p.look)
+                .find(|l| l.body.as_str().replace("body.", "person.") == *body)
+                .unwrap();
+            let stride = measure(skin, find(clips, "walk").unwrap()).unwrap();
+            let balls = ["ball_l", "ball_r"].map(|name| skin.joint(name).unwrap());
+            let bind = balls.map(|i| skin.joints()[i].inverse_bind.inverse());
+            let initial = Pose {
+                at: Vec3::ZERO,
+                yaw: 0.0,
+                movement: Movement::Stand,
+                posture: Posture::Stand,
+                height: 0.0,
+                prop: None,
+            };
+            let mut figure = Figure {
+                look: look.clone(),
+                skin: None,
+                parts: Vec::new(),
+                body: body.clone(),
+                held: None,
+                shown: initial,
+                time: 0.0,
+                stride: Some(stride),
+                phase: 0.0,
+                pose: Vec::new(),
+                from: Vec::new(),
+                fade: 0.0,
+                palette: Vec::new(),
+            };
+            let mut rows = Vec::new();
+            let mut distance = 0.0;
+            let mut sides = [0; 2];
+            // One metre per second, then a right turn, a full stop, an
+            // about-face and a blocked request followed by a clear path.
+            for tick in 0..=420 {
+                let t = tick as f32 / 60.0;
+                let x = (t - 3.0).clamp(0.0, 1.0) - (t - 5.0).clamp(0.0, 1.0);
+                let z = (t - 1.0).clamp(0.0, 2.0);
+                let yaw = match tick {
+                    0..=179 => 0.0,
+                    180..=269 => std::f32::consts::FRAC_PI_2,
+                    _ => -std::f32::consts::FRAC_PI_2,
+                };
+                let walking = matches!(tick,60..=239|300..=359);
+                let target = Pose {
+                    at: Vec3::new(x, 0.0, z),
+                    yaw,
+                    movement: if walking {
+                        Movement::Walk
+                    } else {
+                        Movement::Stand
+                    },
+                    ..initial
+                };
+                let before = figure.shown;
+                let control = before.approach(target, 1. / 60., 1., None, &mut 0.);
+                figure.advance(target, 1. / 60., 1.);
+                figure.sample(skin, clips);
+                assert_eq!(figure.shown, control);
+                assert!(figure.at().distance(target.at) < 0.00001);
+                distance += figure.at().distance(before.at);
+                assert!((figure.phase - (distance / stride).fract()).abs() < 0.00001);
+                let points = [0, 1].map(|i| (figure.palette[balls[i]] * bind[i]).w_axis.truncate());
+                let lower = usize::from(points[0].y > points[1].y);
+                let support = if walking && figure.fade == 0.0 {
+                    sides[lower] += 1;
+                    Some(["l", "r"][lower])
+                } else {
+                    None
+                };
+                rows.push(serde_json::json!([
+                    tick,
+                    x,
+                    z,
+                    distance,
+                    figure.shown.yaw,
+                    figure.phase,
+                    support
+                ]));
+            }
+            assert!(sides.iter().all(|n| *n > 30));
+            assert!((distance - 4.0).abs() < 0.0001);
+            assert_eq!(rows[360][5], rows[420][5]);
+            results.push(serde_json::json!({"body":body,"stride":stride,"frames":rows}));
+        }
+        assert!(results.len() >= 2);
+        if let Some(path) = std::env::var_os("HOUSEHOLD_MOTION_REPORT") {
+            std::fs::write(path, serde_json::to_vec(&results).unwrap()).unwrap();
+        }
+    }
+}

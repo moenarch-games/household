@@ -2,6 +2,7 @@
 //! was given up and why, and whether anybody was stuck.
 
 use crate::catalogue::{Need, Service, Skill};
+use crate::pass::Terms;
 use crate::person::{DAY, HOUR, LOW, Person, PersonId};
 use crate::task::{Activity, Setback, Step};
 use crate::world::{Event, World};
@@ -32,6 +33,10 @@ pub struct Days {
     pub collapses: u32,
     pub worked: u32,
     pub missed_work: u32,
+    /// Times they were a guest, how it was on the whole, and doors that stayed shut.
+    pub visits: u32,
+    pub went: i32,
+    pub turned_away: u32,
     /// Meals eaten from a pot.
     pub meals: u32,
     /// What came of the days: skills, the step at work, wishes that came true, and the one now.
@@ -50,6 +55,8 @@ pub struct Report {
     pub people: Vec<Days>,
     /// How often something was given up, by what it was and why.
     pub setbacks: BTreeMap<String, u32>,
+    /// What went from one home to another.
+    pub handed: BTreeMap<Terms, u32>,
     pub talks_well: u32,
     pub talks_badly: u32,
     pub money: (i32, i32),
@@ -70,8 +77,11 @@ struct Sums {
 /// What somebody spends their time on now.
 #[must_use]
 pub fn pastime(world: &World, person: &Person) -> &'static str {
-    if person.lot().is_none() {
+    if person.is_at_work() {
         return "at work";
+    }
+    if person.lot().is_none() {
+        return "walking";
     }
     if world.is_asleep(person) {
         return "asleep";
@@ -94,7 +104,7 @@ pub fn pastime(world: &World, person: &Person) -> &'static str {
         Activity::Talk { .. } => "talking",
         Activity::Linger if person.heeds.is_some() => "talking",
         Activity::Linger | Activity::Go { .. } | Activity::Drop => "idle",
-        Activity::Work => "walking",
+        Activity::Work | Activity::Visit { .. } | Activity::GoHome => "walking",
         Activity::Use { object, offer } => {
             let lot = person.lot();
             let offer = lot.and_then(|lot| world.offer(lot, Some((object, offer))));
@@ -122,6 +132,8 @@ pub fn word(world: &World, what: &Activity) -> String {
         Activity::Clear { .. } => "clear".into(),
         Activity::Talk { .. } => "talk".into(),
         Activity::Work => "go to work".into(),
+        Activity::Visit { .. } => "go next door".into(),
+        Activity::GoHome => "go home".into(),
         Activity::Go { .. } => "go".into(),
         Activity::Drop => "sleep on the floor".into(),
         Activity::Linger => "linger".into(),
@@ -252,7 +264,18 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         Event::FellAsleep(id) => days(id, &|d| d.collapses += 1),
         Event::CameHome(id) => days(id, &|d| d.worked += 1),
         Event::MissedWork(id) => days(id, &|d| d.missed_work += 1),
-        Event::Paid { .. }
+        Event::CameOver { guest, .. } => days(guest, &|d| d.visits += 1),
+        Event::WentHome { guest, went, .. } => days(guest, &|d| d.went += i32::from(went)),
+        Event::TurnedAway { guest, .. } => days(guest, &|d| d.turned_away += 1),
+        Event::Handed { terms, .. } => {
+            *report.handed.entry(terms).or_default() += 1;
+        }
+        Event::Asked { .. }
+        | Event::DidNotCome { .. }
+        | Event::Offered { .. }
+        | Event::BroughtBack { .. }
+        | Event::Furnished { .. }
+        | Event::Paid { .. }
         | Event::Sold { .. }
         | Event::Bills { .. }
         | Event::LeftForWork(_)

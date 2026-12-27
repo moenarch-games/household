@@ -3,11 +3,17 @@
 use household_sim::catalogue::Need;
 use household_sim::generate::{self, Home};
 use household_sim::watch::{Report, watch};
-use household_sim::{Catalogue, PlayerId, starter};
+use household_sim::{Catalogue, PlayerId, World, starter};
 
+/// With a player who looks on, so that the home stays as it is.
 fn runs(how: Home, seeds: std::ops::Range<u64>, days: u64) -> Vec<Report> {
     let each = seeds.map(|seed| {
-        std::thread::spawn(move || watch(&mut generate::home(seed, how, Catalogue::own()), days))
+        std::thread::spawn(move || {
+            let mut world = generate::home(seed, how, Catalogue::own());
+            let household = *world.state.households.keys().next().unwrap();
+            world.join(PlayerId(1), household).unwrap();
+            watch(&mut world, days)
+        })
     });
     let each: Vec<_> = each.collect();
     each.into_iter()
@@ -94,6 +100,26 @@ fn a_bare_home_is_passable_and_worse() {
         fun(&good),
         fun(&bare)
     );
+}
+
+#[test]
+fn a_bare_home_nobody_plays_does_not_stay_bare() {
+    let mood = |day_by_day: &dyn Fn(&mut World)| -> i32 {
+        let moods = (0..6).map(|seed| {
+            let mut world = generate::home(seed, Home::Bare, Catalogue::own());
+            day_by_day(&mut world);
+            watch(&mut world, 14);
+            let last = watch(&mut world, 7);
+            mean(&[last], |d| d.mood)
+        });
+        moods.sum::<i32>() / 6
+    };
+    let left = mood(&|_| {});
+    let looked_on = mood(&|world| {
+        let household = *world.state.households.keys().next().unwrap();
+        world.join(PlayerId(1), household).unwrap();
+    });
+    assert!(left > looked_on + 8, "{left} and {looked_on}");
 }
 
 #[test]

@@ -7,10 +7,12 @@ use crate::stage::{Walls, linear};
 use crate::ui::{self, CAP_HEIGHT, Item};
 use crate::words;
 use household_sim::catalogue::{Key, Need, Skill};
-use household_sim::home::{HouseholdId, LotId};
+use household_sim::home::{HouseholdId, LotId, ObjectId};
+use household_sim::pass::Terms;
 use household_sim::person::{LOW, Person, PersonId};
 use household_sim::picture::PictureId;
 use household_sim::purse::{Fare, GRACE, days_to_bills};
+use household_sim::street::{ENOUGH, Welcome};
 use household_sim::world::{Speed, World};
 use render_engine::glam::{Vec2, Vec4};
 
@@ -37,6 +39,20 @@ pub enum Press {
     Files,
     /// The household's book.
     Purse,
+    /// The other homes of the street.
+    Street,
+    /// Shows a home, the player's own or another.
+    LookIn(HouseholdId),
+    /// Who of a household could be asked over.
+    AskOver(HouseholdId),
+    /// The selected one goes there, or comes home from there.
+    GoOver(HouseholdId),
+    Door(Welcome),
+    /// Takes what a neighbour offers, or does not.
+    Answer(ObjectId, bool),
+    CallBack(ObjectId),
+    /// Somebody does not go where they said they would.
+    Decline(PersonId),
     Fare(Fare),
     /// How somebody's life goes, or their day.
     Life(bool),
@@ -117,6 +133,7 @@ pub struct Shown<'a> {
     pub settings: &'a Settings,
     pub files: bool,
     pub purse: bool,
+    pub street: bool,
     pub life: bool,
     /// The other homes there are to go to.
     pub others: Vec<(HouseholdId, String)>,
@@ -242,6 +259,7 @@ impl Hud {
         } else {
             hud.people(shown, size);
         }
+        hud.elsewhere(shown, size);
         hud.corner(shown, size);
         hud.troubles(shown, size);
         hud.notes(shown, size);
@@ -266,6 +284,9 @@ impl Hud {
         }
         if shown.purse && shown.build.is_none() {
             hud.purse(shown, size);
+        }
+        if shown.street && shown.build.is_none() {
+            hud.street(shown, size);
         }
         if shown.files {
             hud.files(shown, size);
@@ -378,9 +399,7 @@ impl Hud {
             ink(1.0),
         );
         self.text(day, at + Vec2::new(72.0, 24.0), 15.0, ink(0.75));
-        let home = sim
-            .lot(shown.lot)
-            .and_then(|lot| sim.state.households.get(&lot.owner?));
+        let home = sim.state.households.get(&shown.home);
         if let Some(home) = home {
             let words = if home.owed > 0 {
                 format!("${}  owes ${}", home.money, home.owed)
@@ -535,7 +554,11 @@ impl Hud {
         let reason = person.queue.first().map_or("", words::why);
         let next = person.queue.get(1).zip(person.lot());
         let next = next.map(|(task, lot)| format!("then {}", words::plan(sim, lot, &task.what)));
-        let line = match (reason, next) {
+        let asked = person.asked.map(|asked| {
+            let when = words::moment_of(sim, asked.at);
+            format!("{when} at {}", words::household(sim, asked.host))
+        });
+        let line = match (reason, next.or(asked)) {
             ("", None) => String::new(),
             (why, None) => format!("{why}; then whatever comes"),
             (why, Some(next)) => format!("{why}; {next}"),
@@ -785,8 +808,7 @@ impl Hud {
                 4.0,
                 standing((share * 100.0) as i32),
             );
-            let over = person.feelings.get(&other).and_then(|feeling| feeling.over);
-            let over = over.map_or("nothing between them yet", words::deed);
+            let over = words::past(person, other);
             self.fitted(
                 &format!("{name}: {over}"),
                 Vec2::new(at.x + 8.0, y + 26.0),
@@ -921,6 +943,190 @@ impl Hud {
                 (has * 100 / of.max(1)).clamp(0, 100),
             );
             y += 19.0;
+        }
+    }
+
+    // ---- the street ----
+
+    /// Whose home is seen while it is not the player's.
+    fn elsewhere(&mut self, shown: &Shown, size: Vec2) {
+        let owner = shown.sim.lot(shown.lot).and_then(|lot| lot.owner);
+        let Some(owner) = owner.filter(|&owner| owner != shown.home) else {
+            return;
+        };
+        let words = format!("Looking in at {}", words::household(shown.sim, owner));
+        let long = ui::advance(&words, 14.0);
+        let wide = long + 118.0;
+        let at = Vec2::new((size.x - wide) / 2.0, 72.0);
+        self.slip(at, Vec2::new(wide, 30.0), 0.94, 8.0);
+        self.text(&words, at + Vec2::new(12.0, 20.0), 14.0, ink(1.0));
+        let button = at + Vec2::new(long + 22.0, 4.0);
+        let back = Press::LookIn(shown.home);
+        self.button("Back home", button, Vec2::new(88.0, 22.0), false, back);
+    }
+
+    /// Every other home: who is there, how the selected one gets on with them, who owes whom; and
+    /// what waits for an answer.
+    fn street(&mut self, shown: &Shown, size: Vec2) {
+        let sim = shown.sim;
+        let Some(home) = sim.state.households.get(&shown.home) else {
+            return;
+        };
+        let me = shown.selected.and_then(|id| Some((id, sim.person(id)?)));
+        let coming: Vec<_> = sim.expected(shown.home, 48).collect();
+        let going: Vec<_> = (shown.people.iter())
+            .filter_map(|&id| Some((id, sim.person(id)?.asked?)))
+            .collect();
+        let lent: Vec<_> = (sim.state.lots.values())
+            .flat_map(|lot| {
+                lot.objects
+                    .iter()
+                    .map(move |(&id, object)| (lot, id, object))
+            })
+            .filter(|(_, _, object)| object.loan.is_some_and(|loan| loan.from == shown.home))
+            .take(4)
+            .collect();
+        let lines = home.offers.len() + coming.len() + going.len() + lent.len();
+        let others: Vec<_> = shown.others.iter().take(5).collect();
+        const EACH: f32 = 84.0;
+        let wide = 520.0_f32.min(size.x - 20.0);
+        let tall = 80.0 + others.len() as f32 * EACH + lines as f32 * 25.0;
+        let at = Vec2::new((size.x - wide) / 2.0, 74.0);
+        self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
+        let (x, room) = (at.x + 14.0, wide - 28.0);
+        self.text("The street", Vec2::new(x, at.y + 24.0), 17.0, clay());
+        let close = at + Vec2::new(wide - 30.0, 8.0);
+        self.button("×", close, Vec2::new(20.0, 18.0), false, Press::Street);
+        let mut y = at.y + 34.0;
+        self.text("Comes in unasked", Vec2::new(x, y + 16.0), 13.0, ink(0.8));
+        for (i, welcome) in Welcome::ALL.into_iter().enumerate() {
+            let each = (room - 120.0) / 3.0;
+            let place = Vec2::new(x + 120.0 + i as f32 * each, y);
+            let on = home.welcome == welcome;
+            let words = words::welcome(welcome);
+            let size = Vec2::new(each - 5.0, 22.0);
+            self.button(words, place, size, on, Press::Door(welcome));
+        }
+        y += 32.0;
+        let small = |hud: &mut Self, words: &str, y: f32, less: f32, colour: Vec4| {
+            hud.fitted(words, Vec2::new(x, y + 15.0), 13.0, room - less, colour);
+        };
+        let button = Vec2::new(66.0, 20.0);
+        for offer in &home.offers {
+            let from = words::household(sim, offer.from);
+            let made = sim.lot_of(offer.object).and_then(|lot| {
+                let made = sim.lot(lot)?.objects.get(&offer.object)?.made.as_ref()?;
+                let good = words::quality(i32::from(made.quality));
+                Some(format!("a {good} painting by {}", made.name))
+            });
+            let made = made.unwrap_or("something that is gone".into());
+            let words = match offer.terms {
+                Terms::Give => format!("{from} would give you {made}"),
+                Terms::Lend => format!("{from} would lend you {made}"),
+                Terms::Sell => format!("{from} would sell you {made} for ${}", offer.price),
+            };
+            small(self, &words, y, 146.0, ink(1.0));
+            let (take, leave) = (x + room - 138.0, x + room - 66.0);
+            let answer = |takes| Press::Answer(offer.object, takes);
+            self.button("Take it", Vec2::new(take, y), button, false, answer(true));
+            self.button("No", Vec2::new(leave, y), button, false, answer(false));
+            y += 25.0;
+        }
+        for (id, asked) in &coming {
+            let name = sim.person(*id).map_or("", |p| &p.name);
+            let words = format!("{name} comes {}", words::moment_of(sim, asked.at));
+            small(self, &words, y, 0.0, moss());
+            y += 25.0;
+        }
+        for (id, asked) in &going {
+            let name = sim.person(*id).map_or("", |p| &p.name);
+            let there = words::household(sim, asked.host);
+            let words = format!(
+                "{name} is expected at {there} {}",
+                words::moment_of(sim, asked.at)
+            );
+            small(self, &words, y, 80.0, moss());
+            let place = Vec2::new(x + room - 66.0, y);
+            self.button("Decline", place, button, false, Press::Decline(*id));
+            y += 25.0;
+        }
+        for (lot, id, object) in &lent {
+            let there = lot
+                .owner
+                .map_or(String::new(), |owner| words::household(sim, owner));
+            let maker = object.made.as_ref().map_or("", |made| &made.name);
+            let until = object.loan.map_or(0, |loan| loan.until);
+            let left = until
+                .saturating_sub(sim.state.step)
+                .div_ceil(household_sim::person::DAY);
+            let words = format!("{maker}'s painting is lent to {there}, {left} days more");
+            small(self, &words, y, 80.0, ink(0.8));
+            let place = Vec2::new(x + room - 66.0, y);
+            self.button("Fetch it", place, button, false, Press::CallBack(*id));
+            y += 25.0;
+        }
+        for (id, name) in others {
+            self.rect(Vec2::new(x, y), Vec2::new(room, 1.0), 0.0, ink(0.15));
+            self.text(name, Vec2::new(x, y + 20.0), 15.0, ink(1.0));
+            let there = me.is_some_and(|(_, p)| p.visit.is_some_and(|visit| visit.host == *id));
+            let mut right = x + room;
+            for (words, press) in [
+                (
+                    if there { "Come home" } else { "Go over" },
+                    Press::GoOver(*id),
+                ),
+                ("Ask over", Press::AskOver(*id)),
+                ("Look in", Press::LookIn(*id)),
+            ] {
+                let wide = ui::advance(words, 14.0) + 18.0;
+                right -= wide;
+                let place = Vec2::new(right, y + 6.0);
+                self.button(words, place, Vec2::new(wide, 21.0), false, press);
+                right -= 5.0;
+            }
+            let who: Vec<String> = (sim.members(*id))
+                .map(|(other, person)| {
+                    let where_to = if person.is_at_work() {
+                        " (at work)"
+                    } else if person.lot().is_none() || person.lot() != sim.home_of(*id) {
+                        " (out)"
+                    } else if sim.is_asleep(person) {
+                        " (asleep)"
+                    } else {
+                        ""
+                    };
+                    let thinks = me.map(|(_, me)| words::relation(sim, me, other));
+                    let thinks = thinks.unwrap_or_default();
+                    format!("{thinks} {}{where_to}", person.name)
+                })
+                .collect();
+            let who = who.join(", ");
+            let who = me.map_or(who.clone(), |(_, me)| format!("{} {who}", me.name));
+            small(self, &who, y + 24.0, 0.0, ink(0.85));
+            // What the selected one remembers of whom they know best there.
+            let known = me.and_then(|(_, me)| {
+                let all = sim.members(*id).map(|(other, _)| other);
+                let known = |other: &PersonId| me.feelings.get(other).map_or(0, |f| f.known);
+                let other = all.max_by_key(known).filter(|other| known(other) > 0)?;
+                let name = sim.person(other).map_or("", |p| &p.name);
+                Some(format!("{name}: {}", words::past(me, other)))
+            });
+            let owes = sim.owes(shown.home, *id);
+            let owed = match owes {
+                ENOUGH.. => "they have done much for you: ask them over".to_owned(),
+                1.. => "you owe them something".into(),
+                0 => "nobody owes anybody".into(),
+                -7..0 => "they owe you something".into(),
+                _ => "they owe you much and hardly dare come".into(),
+            };
+            let door = me.and_then(|(me, person)| sim.door(*id, me, person).err());
+            let door = door.map(|because| format!("; door shut: {}", words::closed(because)));
+            let line = known.unwrap_or("Nobody here has been there yet".into());
+            small(self, &line, y + 41.0, 0.0, ink(0.6));
+            let line = format!("{}{}", words::upper(&owed), door.unwrap_or_default());
+            let colour = if owes >= ENOUGH { clay() } else { ink(0.6) };
+            small(self, &line, y + 58.0, 0.0, colour);
+            y += EACH;
         }
     }
 
@@ -1259,6 +1465,7 @@ impl Hud {
         self.centred(words, at, Vec2::new(106.0, 36.0), 18.0, paper(1.0));
         let others = [
             (shown.walls.words(), 92.0, Press::Walls),
+            ("Street", 62.0, Press::Street),
             ("Home file", 84.0, Press::Files),
             ("Help", 54.0, Press::Help),
         ];
@@ -1419,7 +1626,7 @@ impl Hud {
         for (i, (id, name)) in others.into_iter().enumerate() {
             let place = at + Vec2::new(14.0, 148.0 + i as f32 * 32.0);
             self.button(
-                &format!("Go to {name}"),
+                &format!("Live at {name} instead"),
                 place,
                 each,
                 false,
@@ -1484,6 +1691,14 @@ impl Hud {
                 "opens the household's book: wages, bills, what is eaten",
             ),
             (
+                "Street",
+                "the neighbours: who is in, who owes whom, asking over, what is offered",
+            ),
+            (
+                "A painting",
+                "can be given, lent or sold while a neighbour is with you, or you with them",
+            ),
+            (
                 "Build",
                 "stops the time; draw walls, choose pieces, click to put them down",
             ),
@@ -1504,7 +1719,7 @@ impl Hud {
             (controls::TURN_PIECE, "turns a piece"),
             (controls::WALLS, "shows the walls cut, up or down"),
         ];
-        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 344.0);
+        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 388.0);
         let at = (size - Vec2::new(wide, tall)) / 2.0;
         self.slip(at, Vec2::new(wide, tall), 0.97, 12.0);
         self.text("How to play", at + Vec2::new(16.0, 28.0), 19.0, clay());

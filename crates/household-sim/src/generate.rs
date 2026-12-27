@@ -6,7 +6,7 @@ use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill, Stands};
 use crate::chance::Chance;
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
-use crate::home::{Lot, LotId};
+use crate::home::{HouseholdId, Lot, LotId};
 use crate::person::{Person, Trait};
 use crate::plan::Plan;
 use crate::starter::{Builder, look, set_money};
@@ -186,17 +186,25 @@ pub fn home(seed: u64, how: Home, catalogue: Arc<Catalogue>) -> World {
     world
 }
 
-/// Tries to put something in a room, against a wall if it can be, where it bars nothing.
+/// Tries to put something in a room.
 fn place(b: &mut Builder<'_>, chance: &mut Chance, kind: &str, room: Tile) {
     let key = Key::from(kind);
-    let Some(tiles) = room_tiles(b.world, b.lot, room) else {
-        return;
-    };
-    let stands = b
-        .world
-        .catalogue()
-        .kind_of(&key)
-        .map(|kind| kind.shape.stands);
+    if let Some(what) = find_place(b.world, b.household, b.lot, chance, &key, room) {
+        let _ = b.build(&what);
+    }
+}
+
+/// Where something could be put in a room: against a wall if it can be, where it bars nothing.
+pub(crate) fn find_place(
+    world: &World,
+    household: HouseholdId,
+    lot: LotId,
+    chance: &mut Chance,
+    key: &Key,
+    room: Tile,
+) -> Option<Build> {
+    let tiles = room_tiles(world, lot, room)?;
+    let stands = world.catalogue().kind_of(key).map(|kind| kind.shape.stands);
     let mut spots = Vec::new();
     for tile in tiles {
         for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
@@ -213,14 +221,18 @@ fn place(b: &mut Builder<'_>, chance: &mut Chance, kind: &str, room: Tile) {
                 turn,
                 picture: None,
             };
-            if strict && stands == Some(Stands::Floor) && !has_wall_behind(b, &key, cell, turn) {
+            if strict
+                && stands == Some(Stands::Floor)
+                && !has_wall_behind(world, lot, key, cell, turn)
+            {
                 continue;
             }
-            if keeps_well(b, &what) && b.build(&what).is_ok() {
-                return;
+            if keeps_well(world, household, lot, &what) {
+                return Some(what);
             }
         }
     }
+    None
 }
 
 fn room_tiles(world: &World, lot: LotId, room: Tile) -> Option<Vec<Tile>> {
@@ -228,8 +240,8 @@ fn room_tiles(world: &World, lot: LotId, room: Tile) -> Option<Vec<Tile>> {
     Some(plan.rooms[plan.room_at(room)?].tiles.clone())
 }
 
-fn has_wall_behind(b: &Builder<'_>, kind: &Key, cell: Cell, turn: Turn) -> bool {
-    let (Some(kind), Some(lot)) = (b.world.catalogue().kind_of(kind), b.world.lot(b.lot)) else {
+fn has_wall_behind(world: &World, lot: LotId, kind: &Key, cell: Cell, turn: Turn) -> bool {
+    let (Some(kind), Some(lot)) = (world.catalogue().kind_of(kind), world.lot(lot)) else {
         return false;
     };
     let (w, d) = kind.covers(turn);
@@ -245,10 +257,10 @@ fn has_wall_behind(b: &Builder<'_>, kind: &Key, cell: Cell, turn: Turn) -> bool 
 }
 
 /// Whether a change brings no trouble, except what is still missing.
-fn keeps_well(b: &Builder<'_>, what: &Build) -> bool {
+fn keeps_well(world: &World, household: HouseholdId, lot: LotId, what: &Build) -> bool {
     let fine = |trouble: &Trouble| matches!(trouble, Trouble::Missing(_) | Trouble::Beds(_));
-    b.world
-        .preview(b.household, b.lot, what)
+    world
+        .preview(household, lot, what)
         .is_ok_and(|(_, troubles)| troubles.iter().all(fine))
 }
 
@@ -277,7 +289,7 @@ fn chair(b: &mut Builder<'_>, chance: &mut Chance) {
             turn,
             picture: None,
         };
-        if keeps_well(b, &what) && b.build(&what).is_ok() {
+        if keeps_well(b.world, b.household, b.lot, &what) && b.build(&what).is_ok() {
             return;
         }
     }

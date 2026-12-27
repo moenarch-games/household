@@ -66,6 +66,12 @@ impl World {
         self.think_of_food(person, home, &reach, &mut ideas);
         self.think_of_people(id, person, home, &reach, &mut ideas);
         self.think_of_chores(person, home, &reach, &mut ideas);
+        let next_door = self.think_of_neighbours(id, person, home).into_iter();
+        ideas.extend(next_door.map(|(what, worth)| Idea {
+            what,
+            why: Why::Needs(Need::Company),
+            worth,
+        }));
         // Nobody weighs that finely.
         for idea in &mut ideas {
             idea.worth = idea.worth * self.state.chance.between(82, 118) / 100;
@@ -83,7 +89,7 @@ impl World {
                 continue;
             }
             for (index, offer) in kind.offers.iter().enumerate() {
-                if offer.verb.is_none() {
+                if offer.verb.is_none() || person.visit.is_some() && !Self::is_for_guests(offer) {
                     continue;
                 }
                 let Some((value, minutes, need)) = self.gain(person, offer) else {
@@ -212,7 +218,12 @@ impl World {
                 / 100;
         }
         // One paints for the home when one wants to have one's pictures there.
-        let shows = person.wish.is_some_and(|wished| wished.what == Wish::Show);
+        let shows = person.wish.is_some_and(|wished| match wished.what {
+            Wish::Show => true,
+            // Something to give away has to be there first.
+            Wish::Hung => self.shown_by_name(person) < 2,
+            _ => false,
+        });
         let good = person.skill(Skill::Painting) >= 45;
         if offer.keeps != (shows && good) && offer.earns.is_some() {
             return 0;
@@ -245,6 +256,7 @@ impl World {
             taste = taste * 13 / 10;
         }
         let why = Why::Needs(Need::Food);
+        let waits = self.waits_for_guests(person, home);
         let mut meals = 0;
         for (&id, thing) in &lot.things {
             let ThingKind::Meal {
@@ -263,7 +275,7 @@ impl World {
             let Some(spot) = lot.thing_spot(self.catalogue(), thing) else {
                 continue;
             };
-            if lacks < 24 || person.shuns(Shun::Thing(id), now) {
+            if lacks < 24 || waits || person.shuns(Shun::Thing(id), now) {
                 continue;
             }
             let near = (-2..=2).flat_map(|y| (-2..=2).map(move |x| spot.cell().offset(x, y)));
@@ -281,10 +293,15 @@ impl World {
             let mut queue = other.queue.iter();
             queue.any(|task| matches!(task.what, Activity::Cook { .. }))
         });
+        // The host's kitchen is the host's.
+        if person.visit.is_some() {
+            return;
+        }
         let store = self.serving(home, Service::ColdStore, None, reach);
-        if meals == 0
+        let company = self.to_feed(person.household, home);
+        if (meals == 0 || meals < company)
             && !cooking
-            && lacks > 25
+            && (lacks > 25 || company > 0)
             && !person.shuns(Shun::Service(Service::Hob), now)
             && let (Ok((.., far)), Ok(_)) = (&store, self.serving(home, Service::Hob, None, reach))
         {
@@ -293,7 +310,7 @@ impl World {
                 .others(home)
                 .filter(|(id, p)| p.household == person.household && person.liking(*id) > SHUNNED);
             let others: i32 = others.map(|(_, p)| urgency(p, Need::Food) * 25).sum();
-            let mut value = hunger * lacks.min(80) + others;
+            let mut value = hunger * lacks.min(80) + others + 2600 * company.min(2);
             if self.strives_for(person, Skill::Cooking) {
                 value = value * 13 / 10;
             }
@@ -368,6 +385,10 @@ impl World {
             {
                 value = value * 3 / 2 + 300;
             }
+            // One has those one lives with every day.
+            if other.household != person.household {
+                value = value * 3 / 2;
+            }
             // Whoever knows more shows them, if they get on.
             let wanted = self
                 .lesson(other, person)
@@ -408,6 +429,10 @@ impl World {
             }
         }
         let Some((_, thing)) = first else { return };
+        // A guest leaves the dishes, unless they cannot.
+        if person.visit.is_some() && !person.is(Trait::Tidy) {
+            return;
+        }
         let somebody = self.others(home).any(|(_, other)| {
             matches!(
                 other.queue.first().map(|t| t.what),

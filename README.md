@@ -15,8 +15,9 @@ Three things are meant to set it apart, in the owner's words: you "can do more c
 
 ## Status
 
-Two milestones so far: *A day at home* (one home and its three people through days and nights) and
-*Lives that go somewhere* (what the days add up to over weeks).
+Three milestones so far: *A day at home* (one home and its three people through days and nights),
+*Lives that go somewhere* (what the days add up to over weeks) and *Neighbours* (a street of four
+homes whose people have to do with each other).
 
 - **They live by themselves.** Ines, Teo and Marlo cook, eat, sleep, wash, read, watch, talk, quarrel
   and go to work, by their needs, their traits and how they get on. What they do, why, what comes next
@@ -33,8 +34,18 @@ Two milestones so far: *A day at home* (one home and its three people through da
 - **Skills grow and fade.** Cooking, painting and learning change what comes out: better dinners,
   dearer pictures, a step up. Two hours a day teach, more does little, and what is left lying is
   forgotten. Whoever knows more can show the others, if they like them enough.
-- **People remember.** A good dinner, dishes left standing, being woken at night: the slip says what
-  somebody holds for or against whom. It decides who does whom a favour, and for whom is cooked.
+- **There is a street.** Three more households live next door by the same rules, and go on whether you
+  look or not. People drop in on each other when they are lonely, bored or curious. You say whom your
+  household lets in unasked, send somebody over, or ask somebody for the evening and have dinner ready:
+  it costs you food and time, and a dinner brings everybody at the table closer.
+- **Households owe each other.** Whoever only ever visits is let in less and less until they ask
+  somebody back. Guests may sit, eat, read, watch, talk and learn; beds, kitchen and shower stay the
+  hosts'.
+- **What they make passes from home to home**, given, lent or sold, and hangs there with its maker's
+  name. A gift wins a friend, a sale brings money and cools things a little. Some wish for just that:
+  their paintings in other homes, or a table full of guests.
+- **People remember.** A good dinner, dishes left standing, being woken at night, an evening nobody
+  came: the slip says the few things somebody holds for or against whom. It decides who does whom a favour, and for whom is cooked.
 - **Money can run out.** Bills come on Sundays and grow with what stands in the house. What is owed
   too long is paid with the furniture. The household's book has it all, and what comes to the table.
 - **What they paint can hang in the home**, signed, as good as whoever painted it, and with your own
@@ -45,14 +56,16 @@ Two milestones so far: *A day at home* (one home and its three people through da
   somebody is up.
 - **Your own pictures** hang on the wall or lie on the floor as a rug.
 - **The home is kept** between visits, and can be written to a file and opened as a neighbour's home
-  in another game, natively or in the browser.
+  in another game, natively or in the browser. You can move to any home of the street and play that.
 
-There are no servers, no more than one storey and no furniture of your own yet.
+The neighbours are not other players yet, for there are no servers. There is also no second storey and
+no furniture of your own.
 
 | | |
 | --- | --- |
 | ![In the evening](docs/pictures/evening.jpg) In the evening | ![What Ines needs and what comes next](docs/pictures/queue.jpg) What somebody needs, and what they have been told |
 | ![Teo's life and work](docs/pictures/life.jpg) What Teo wants, how work goes, and what could change | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
+| ![The street](docs/pictures/street.jpg) Who lives next door, and what Marlo makes of them | ![The workshop](docs/pictures/next-door.jpg) A neighbour's home |
 | ![Drawing a wall](docs/pictures/build.jpg) Drawing a wall | ![A picture of one's own](docs/pictures/picture.jpg) A picture of one's own |
 
 ## How to play
@@ -66,6 +79,8 @@ There are no servers, no more than one storey and no furniture of your own yet.
 | `Tab` | the next person |
 | *Their life* on a slip | their wish, work, skills, and who gets on with whom and why |
 | the money at the top | the household's book: wages, bills, debts, what is eaten |
+| *Street* | who lives next door and what they think of you, who may come in unasked; ask somebody over, go over, look in; answer what is offered and fetch back what is lent |
+| a painting on your wall | with somebody of yours selected: give, lend or sell it to a neighbour who is with you |
 | `B` | build and furnish; `R` turns a piece, a right click puts it away |
 | `V` | walls cut away, up or down |
 
@@ -87,12 +102,13 @@ python3 -m http.server -d web/dist
 
 It draws with WebGPU where the browser has it and with WebGL 2 elsewhere.
 
-To see how homes do when nobody interferes, for a week each, and how far a home that is played in
-different ways has drifted apart after four:
+To see how homes do when nobody interferes, for a week each, how far a home that is played in
+different ways has drifted apart after four, and what becomes of a street:
 
 ```sh
 cargo run --release -p household-sim --example days
 cargo run --release -p household-sim --example played
+cargo run --release -p household-sim --example street
 ```
 
 ## More

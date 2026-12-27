@@ -6,11 +6,12 @@
 
 use crate::build::fits;
 use crate::catalogue::{Catalogue, Need, plain};
-use crate::grid::Spot;
+use crate::grid::{Spot, TILE};
 use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, ThingKind, pairs};
 use crate::person::{DAY, Person, PersonId, Whereabouts};
 use crate::picture::{Album, PictureId, PictureMeta};
 use crate::purse::{Fare, Week};
+use crate::street::Welcome;
 use crate::wish::{REMEMBERED, Wish, Wished};
 use crate::work::GRADES;
 use crate::world::{Household, QUEUE, State, World};
@@ -24,9 +25,12 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes. Older ones are brought up to it, see [`crate::raise`].
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
+
+/// Millimetres between two lots.
+const BETWEEN: i32 = 6000;
 
 mod limits {
     pub const LOT: std::ops::RangeInclusive<i16> = 6..=48;
@@ -36,6 +40,7 @@ mod limits {
     pub const LOTS: usize = 64;
     pub const MONEY: i32 = 100_000_000;
     pub const NAME: usize = 40;
+    pub const SHOWN: usize = 600;
 }
 
 #[derive(Serialize, Deserialize)]
@@ -95,10 +100,13 @@ fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
     }
     match head.version {
         VERSION => serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}")),
-        1 => {
+        older @ (1 | 2) => {
             let mut file =
                 serde_json::from_str(text).map_err(|_| "this is no file of this game")?;
-            crate::raise::from_1(&mut file);
+            if older == 1 {
+                crate::raise::from_1(&mut file);
+            }
+            crate::raise::from_2(&mut file);
             serde_json::from_value(file).map_err(|e| format!("the file is damaged: {e}"))
         }
         0 => Err("the file is of a version that was never written".into()),
@@ -152,7 +160,21 @@ fn sound_household(it: &Household) -> Result<(), String> {
         it.pictures.len() <= crate::picture::MOST,
         "too many pictures",
     )?;
-    for (id, meta) in &it.pictures {
+    ensure(
+        it.shown.len() <= limits::SHOWN && it.offers.len() <= crate::pass::OFFERS,
+        "what came from other homes",
+    )?;
+    ensure(
+        it.favours.values().all(|had| (0..=100).contains(had)),
+        "favours",
+    )?;
+    ensure(
+        it.offers
+            .iter()
+            .all(|offer| offer.price >= 0 && purse(offer.price)),
+        "an offer",
+    )?;
+    for (id, meta) in it.pictures.iter().chain(&it.shown) {
         ensure(*id == meta.id && meta.check().is_ok(), "a picture")?;
     }
     Ok(())
@@ -211,7 +233,12 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
         it.skills.values().all(|s| (0..=10_000).contains(&s.level)),
         "somebody's skills",
     )?;
-    let known = |f: &crate::person::Feeling| f.liking.abs() <= 100 && (0..=100).contains(&f.known);
+    let known = |f: &crate::person::Feeling| {
+        f.liking.abs() <= 100
+            && (0..=100).contains(&f.known)
+            && f.past.len() <= crate::person::KEEPS
+            && f.past.iter().all(|past| past.weight.abs() <= 100)
+    };
     ensure(
         it.feelings.len() <= 512 && it.feelings.values().all(known),
         "somebody's feelings",
@@ -227,6 +254,10 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
     });
     let good = |way: &Vec<Spot>| way.len() <= 4096 && way.iter().all(|s| lot.has_cell(s.cell()));
     ensure(ways.into_iter().all(good), "somebody's way")?;
+    let visit = it.visit.is_none_or(|visit| {
+        (0..=100).contains(&visit.fed) && visit.talks.abs() <= 3 && visit.seen.abs() <= 3
+    });
+    ensure(visit, "somebody's visit")?;
     let job = it.job.as_ref().is_none_or(|job| {
         usize::from(job.grade) < GRADES
             && (0..=100).contains(&job.standing)
@@ -298,16 +329,16 @@ impl World {
     /// Never: the state has nothing that cannot be written.
     #[must_use]
     pub fn save(&self, album: &Album) -> String {
-        let metas = self
-            .state
-            .households
-            .values()
-            .flat_map(|h| h.pictures.values());
+        // A picture that hangs in several homes is written once.
+        let homes = self.state.households.values();
+        let metas: BTreeMap<_, _> = homes
+            .flat_map(|h| h.pictures.iter().chain(&h.shown))
+            .collect();
         let file = WorldFile {
             format: WORLD_FORMAT.into(),
             version: VERSION,
             state: self.state.clone(),
-            pictures: wrap(metas, album),
+            pictures: wrap(metas.into_values(), album),
         };
         serde_json::to_string(&file).expect("a world can be written")
     }
@@ -327,7 +358,9 @@ impl World {
             sound_household(household)?;
         }
         for person in state.people.values() {
-            let (Whereabouts::Lot(home) | Whereabouts::Work { home, .. }) = person.at;
+            let (Whereabouts::Lot(home)
+            | Whereabouts::Work { home, .. }
+            | Whereabouts::Street { to: home, .. }) = person.at;
             let lot = state
                 .lots
                 .get(&home)
@@ -355,10 +388,28 @@ impl World {
     /// Never: a home has nothing that cannot be written.
     #[must_use]
     pub fn write_home(&self, id: HouseholdId, album: &Album) -> Option<String> {
-        let household = self.state.households.get(&id)?.clone();
-        let lot = self.lot(self.home_of(id)?)?.clone();
-        let people = self.members(id).map(|(id, p)| (id, p.clone())).collect();
-        let pictures = wrap(household.pictures.values(), album);
+        let mut household = self.state.households.get(&id)?.clone();
+        let home = self.home_of(id)?;
+        let mut lot = self.lot(home)?.clone();
+        // What others lent stays with them, and so do debts between neighbours.
+        lot.objects.retain(|_, object| object.loan.is_none());
+        lot.things.retain(|_, thing| match thing.at {
+            At::Slot { object, .. } => lot.objects.contains_key(&object),
+            At::Hands(by) => self.person(by).is_some_and(|p| p.household == id),
+            At::Floor(_) => true,
+        });
+        (household.favours, household.offers) = (BTreeMap::new(), Vec::new());
+        let people = self.members(id).map(|(id, p)| {
+            let mut person = p.clone();
+            if person.lot() != Some(home) {
+                (person.spot, person.queue) = (lot.gate.middle(), Vec::new());
+            }
+            (person.visit, person.asked) = (None, None);
+            (id, person)
+        });
+        let people = people.collect();
+        let metas: BTreeMap<_, _> = household.pictures.iter().chain(&household.shown).collect();
+        let pictures = wrap(metas.into_values(), album);
         let (format, version) = (HOME_FORMAT.into(), VERSION);
         let file = HomeFile {
             format,
@@ -456,6 +507,22 @@ impl World {
         (household, lot)
     }
 
+    /// Where the next home down the street stands: beside the last one, its front in line with the
+    /// first's.
+    #[must_use]
+    pub fn next_plot(&self, size: (i16, i16)) -> (i32, i32) {
+        let lots = self.state.lots.values();
+        let east = lots
+            .map(|lot| lot.at.0 + i32::from(lot.size.0) * TILE)
+            .max();
+        let front = self.state.lots.values().next();
+        let front = front.map_or(0, |lot| lot.at.1 + i32::from(lot.size.1) * TILE);
+        (
+            east.map_or(0, |east| east + BETWEEN),
+            front - i32::from(size.1) * TILE,
+        )
+    }
+
     /// A lot of its own.
     pub fn add_lot(&mut self, lot: Lot) -> LotId {
         let id = LotId(self.number());
@@ -475,6 +542,10 @@ impl World {
             eager: 100,
             weeks: [Week::default(); 2],
             pictures: BTreeMap::new(),
+            welcome: Welcome::default(),
+            favours: BTreeMap::new(),
+            shown: BTreeMap::new(),
+            offers: Vec::new(),
         };
         self.state.households.insert(id, household);
         id
@@ -539,11 +610,15 @@ impl Home {
         let (worth, returned) = mend(&mut lot, catalogue);
         household.money += worth;
         household.pictures.retain(|id, _| album.contains_key(id));
+        household.shown.retain(|id, _| album.contains_key(id));
+        (household.favours, household.offers) = (BTreeMap::new(), Vec::new());
+        lot.objects.retain(|_, object| object.loan.is_none());
         let here: Vec<PersonId> = people.keys().copied().collect();
         for person in people.values_mut() {
             sound_person(person, &lot)?;
             // They arrive with nothing begun, and remember only who comes along.
             (person.queue, person.hands, person.heeds) = (Vec::new(), None, None);
+            (person.visit, person.asked) = (None, None);
             (person.shuns, person.felt, person.thought) = (Vec::new(), Vec::new(), 0);
             person.feelings.retain(|id, _| here.contains(id));
             person.wish = person

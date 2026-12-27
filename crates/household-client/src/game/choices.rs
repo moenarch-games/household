@@ -3,7 +3,8 @@
 use crate::words;
 use household_sim::catalogue::{Kind, Service};
 use household_sim::grid::Spot;
-use household_sim::home::{LotId, ObjectId, Switch, ThingId, ThingKind};
+use household_sim::home::{HouseholdId, LotId, ObjectId, Switch, ThingId, ThingKind};
+use household_sim::pass::Terms;
 use household_sim::person::PersonId;
 use household_sim::task::{Activity, Manner};
 use household_sim::work::{Hours, Line};
@@ -27,6 +28,7 @@ pub enum Deed {
     Ask(Command),
     /// Everybody at home comes to this meal.
     Call(ThingId),
+    LookIn(HouseholdId),
 }
 
 /// A choice: what it is called, a remark, and what it does.
@@ -40,7 +42,8 @@ pub fn title(sim: &World, lot: LotId, hit: Hit) -> String {
             found.map_or(String::new(), |(object, kind)| match &object.made {
                 Some(made) => {
                     let good = words::quality(i32::from(made.quality));
-                    format!("{} by {}, {good}", kind.name, made.name)
+                    let lent = if object.loan.is_some() { ", lent" } else { "" };
+                    format!("{} by {}, {good}{lent}", kind.name, made.name)
                 }
                 None => kind.name.clone(),
             })
@@ -147,8 +150,93 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
     all
 }
 
+/// Asking somebody over, with when they would come or why not.
+fn ask_over(sim: &World, by: PersonId, guest: PersonId) -> Offered {
+    let name = sim.person(guest).map_or("somebody", |p| &p.name);
+    let note = match sim.would_come(guest, by) {
+        Ok(()) => format!("would come {}", words::moment_of(sim, sim.next_evening())),
+        Err(because) => because.to_string(),
+    };
+    let ask = Command::Ask { by, guest };
+    (format!("Ask {name} over"), note, Deed::Ask(ask))
+}
+
+/// Who of a household could be asked over, and by whom: the selected one, or else whoever of the
+/// player's is at home and best liked by them.
+pub fn over(
+    sim: &World,
+    selected: Option<PersonId>,
+    ours: HouseholdId,
+    theirs: HouseholdId,
+) -> Vec<Offered> {
+    let is_free = |id: &PersonId| sim.person(*id).is_some_and(|p| p.lot().is_some());
+    let all = sim.members(theirs).filter_map(|(guest, person)| {
+        let best = sim.members(ours).map(|(id, _)| id).filter(is_free);
+        let best = best.max_by_key(|&id| person.liking(id));
+        let by = selected.filter(is_free).or(best)?;
+        Some(ask_over(sim, by, guest))
+    });
+    let mut all: Vec<Offered> = all.collect();
+    if all.is_empty() {
+        let note = "nobody is at home to ask them".to_owned();
+        all.push(("Look in there".into(), note, Deed::LookIn(theirs)));
+    }
+    all
+}
+
+/// What can be done with something made: it can go to a neighbour, or come back.
+fn hand_over(sim: &World, ours: HouseholdId, id: ObjectId) -> Vec<Offered> {
+    let mut all = Vec::new();
+    let lot = sim.lot_of(id).and_then(|lot| sim.lot(lot));
+    let Some((lot, object)) = lot.and_then(|lot| Some((lot, lot.objects.get(&id)?))) else {
+        return all;
+    };
+    if object.loan.is_some_and(|loan| loan.from == ours) {
+        let note = "it hangs at home again at once".to_owned();
+        let back = Deed::Ask(Command::CallBack(id));
+        all.push(("Take it back".into(), note, back));
+    }
+    if lot.owner != Some(ours) || object.made.is_none() || object.loan.is_some() {
+        return all;
+    }
+    let others = || sim.state.households.keys().filter(|&&to| to != ours);
+    let near = || others().filter(|&&to| sim.together(ours, to).is_some());
+    for &to in near() {
+        for terms in Terms::ALL {
+            let note = match (terms, sim.would_take(to, ours, object, terms)) {
+                (_, Err(because)) => because.to_string(),
+                (Terms::Sell, Ok(price)) => {
+                    format!("they would pay ${price}, and like it less from a friend")
+                }
+                (Terms::Lend, Ok(_)) => "for two weeks, one at a time; it stays yours".into(),
+                (Terms::Give, Ok(_)) => "they will not forget it soon".into(),
+            };
+            let words = format!(
+                "{} it to {}",
+                words::terms(terms),
+                words::household(sim, to)
+            );
+            let object = id;
+            all.push((words, note, Deed::Ask(Command::Hand { object, to, terms })));
+        }
+    }
+    if let (None, Some(&to)) = (near().next(), others().next()) {
+        let note = "while a neighbour is here, or one of you there".to_owned();
+        let (object, terms) = (id, Terms::Give);
+        let hand = Deed::Ask(Command::Hand { object, to, terms });
+        all.push(("Give, lend or sell it".into(), note, hand));
+    }
+    all
+}
+
 /// Everything `person` can do there.
-pub fn choices(sim: &World, lot: LotId, person: Option<PersonId>, hit: Hit) -> Vec<Offered> {
+pub fn choices(
+    sim: &World,
+    lot: LotId,
+    ours: HouseholdId,
+    person: Option<PersonId>,
+    hit: Hit,
+) -> Vec<Offered> {
     let mut all: Vec<Offered> = Vec::new();
     let mut tell = |words: &str, note: String, what: Activity| {
         all.push((words.to_owned(), note, Deed::Tell(what)));
@@ -248,11 +336,16 @@ pub fn choices(sim: &World, lot: LotId, person: Option<PersonId>, hit: Hit) -> V
                 );
             }
         }
-        Hit::Floor(to) => tell("Go here", String::new(), Activity::Go { to }),
+        Hit::Floor(to) => {
+            tell("Go here", String::new(), Activity::Go { to });
+            tell("Go home", "and thank them".into(), Activity::GoHome);
+        }
     }
+    // Whoever is told has to be where the pointer is.
+    let there = person.filter(|&id| sim.person(id).is_some_and(|p| p.lot() == Some(lot)));
     all.retain(|(_, _, deed)| match deed {
         // What only the other's liking stands in the way of is shown, and refused with the reason.
-        Deed::Tell(what) => person.is_some_and(|person| {
+        Deed::Tell(what) => there.is_some_and(|person| {
             matches!(sim.can(person, what), Ok(()) | Err(Refusal::Unwilling))
         }),
         _ => true,
@@ -269,8 +362,26 @@ pub fn choices(sim: &World, lot: LotId, person: Option<PersonId>, hit: Hit) -> V
         let note = "a dinner together does them all good".to_owned();
         all.insert(0, ("Call everybody to eat".into(), note, Deed::Call(meal)));
     }
+    if let Hit::Object(id) = hit {
+        all.extend(hand_over(sim, ours, id));
+    }
     if let Hit::Person(id) = hit {
-        all.push(("See how they are".into(), String::new(), Deed::Select(id)));
+        let theirs = sim.person(id).map(|p| p.household);
+        if theirs == Some(ours) {
+            all.push(("See how they are".into(), String::new(), Deed::Select(id)));
+        } else {
+            let by = person.filter(|&by| sim.person(by).is_some_and(|p| p.lot().is_some()));
+            all.extend(by.map(|by| ask_over(sim, by, id)));
+            let visit = sim.person(id).and_then(|p| p.visit);
+            if visit.is_some_and(|visit| visit.host == ours) {
+                let note = "they will remember it".to_owned();
+                all.push((
+                    "Send them home".into(),
+                    note,
+                    Deed::Ask(Command::SendHome(id)),
+                ));
+            }
+        }
     }
     all
 }

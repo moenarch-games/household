@@ -3,6 +3,7 @@
 use crate::catalogue::{Key, Need, Prop, Service, Skill};
 use crate::grid::{Spot, Turn};
 use crate::home::{HouseholdId, LotId, ObjectId, ids, pairs};
+use crate::street::{Asked, Visit};
 use crate::task::Task;
 use crate::wish::{Met, Wished};
 use crate::work::Job;
@@ -168,6 +169,18 @@ pub enum Moment {
     AmongFriends,
     /// They live with somebody they cannot stand.
     BadBlood,
+    /// They stood before a closed door.
+    TurnedAway,
+    GoodVisit,
+    PoorVisit,
+    /// Somebody came to see them.
+    HadGuests,
+    /// Somebody came whom nobody had asked, and they would rather have had their peace.
+    Overrun,
+    /// Something they made hangs in another home.
+    Valued,
+    /// They are close to somebody in another home.
+    FriendNearby,
 }
 
 impl Moment {
@@ -202,6 +215,13 @@ impl Moment {
             Self::Debts => (-9, 25),
             Self::AmongFriends => (6, 25),
             Self::BadBlood => (-8, 25),
+            Self::TurnedAway => (-5, 8),
+            Self::GoodVisit => (7, 20),
+            Self::PoorVisit => (-5, 10),
+            Self::HadGuests => (5, 16),
+            Self::Overrun => (-4, 8),
+            Self::Valued => (6, 24),
+            Self::FriendNearby => (4, 25),
         }
     }
 }
@@ -215,14 +235,80 @@ pub struct Felt {
 }
 
 /// What somebody makes of somebody else.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Feeling {
     /// From -100 to 100.
     pub liking: i16,
     /// How well they know them, from 0 to 100.
     pub known: i16,
-    /// What they remember of them: the last thing that changed it.
-    pub over: Option<Deed>,
+    /// What they remember of them, at the most [`KEEPS`] things: what weighed most.
+    pub past: Vec<Past>,
+}
+
+/// Something somebody did, for as long as it is remembered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Past {
+    pub deed: Deed,
+    /// What it did to the liking, all the times together. It bears on where the liking comes to
+    /// rest.
+    pub weight: i16,
+    /// Nights until it begins to fade.
+    pub fresh: u8,
+}
+
+/// Things remembered of a person.
+pub const KEEPS: usize = 4;
+/// The most one of them can weigh, and all of them together.
+const WEIGHS: (i16, i32) = (12, 40);
+/// Nights for which something stays as it was.
+const FRESH: u8 = 6;
+
+impl Feeling {
+    /// How much what is remembered speaks for somebody.
+    #[must_use]
+    pub fn history(&self) -> i32 {
+        let sum: i32 = self.past.iter().map(|past| i32::from(past.weight)).sum();
+        sum.clamp(-WEIGHS.1, WEIGHS.1)
+    }
+
+    fn note(&mut self, deed: Deed, by: i32) {
+        let by = match by {
+            0 if deed.is_good() => 1,
+            0 => -1,
+            by => by as i16,
+        };
+        let same = self.past.iter_mut().find(|past| past.deed == deed);
+        if let Some(past) = same {
+            past.weight = (past.weight + by).clamp(-WEIGHS.0, WEIGHS.0);
+            past.fresh = FRESH;
+        } else {
+            self.past.push(Past {
+                deed,
+                weight: by.clamp(-WEIGHS.0, WEIGHS.0),
+                fresh: FRESH,
+            });
+        }
+        // What weighs least is what one forgets, and of that the oldest.
+        while self.past.len() > KEEPS {
+            let least = (self.past.iter().enumerate())
+                .filter(|(_, past)| past.deed != deed)
+                .min_by_key(|(_, past)| (past.weight.abs(), past.fresh));
+            let least = least.map_or(0, |(at, _)| at);
+            self.past.remove(least);
+        }
+    }
+
+    /// A night goes by.
+    pub(crate) fn fade(&mut self) {
+        for past in &mut self.past {
+            if past.fresh > 0 {
+                past.fresh -= 1;
+            } else {
+                past.weight -= past.weight.signum();
+            }
+        }
+        self.past.retain(|past| past.weight != 0);
+    }
 }
 
 /// What somebody did that another remembers them for.
@@ -236,8 +322,40 @@ pub enum Deed {
     LeftDishes,
     Woke,
     Taught,
-    /// Nothing: they have had little to do with each other.
-    Nothing,
+    /// Had them in as a guest, and it was a good evening.
+    HadThemIn,
+    /// Sat at the same table with guests there.
+    AteTogether,
+    PoorWelcome,
+    /// Came to see them.
+    CameOver,
+    /// Did not let them in, or sent them away.
+    TurnedAway,
+    /// Had asked them over and was not there.
+    StoodUp,
+    /// Had said they would come and did not.
+    DidNotCome,
+    GaveSomething,
+    LentSomething,
+    /// Asked money of them for something they made.
+    WantedMoney,
+}
+
+impl Deed {
+    #[must_use]
+    pub const fn is_good(self) -> bool {
+        matches!(
+            self,
+            Self::TalkedWell
+                | Self::CookedWell
+                | Self::Taught
+                | Self::HadThemIn
+                | Self::AteTogether
+                | Self::CameOver
+                | Self::GaveSomething
+                | Self::LentSomething
+        )
+    }
 }
 
 /// How practised somebody is at something.
@@ -283,6 +401,8 @@ pub enum Whereabouts {
     Lot(LotId),
     /// At work until this step, then back at the lot.
     Work { home: LotId, until: u64 },
+    /// Between two homes, until this step.
+    Street { to: LotId, until: u64 },
 }
 
 /// See the module.
@@ -320,6 +440,10 @@ pub struct Person {
     pub met: Vec<Met>,
     /// The bed they think of as theirs: the one they last slept in.
     pub bed: Option<ObjectId>,
+    /// The home where they are a guest now.
+    pub visit: Option<Visit>,
+    /// The evening they have said they will come to.
+    pub asked: Option<Asked>,
 }
 
 /// Something to leave alone for a while.
@@ -329,6 +453,8 @@ pub enum Shun {
     Person(PersonId),
     Thing(crate::home::ThingId),
     Service(Service),
+    /// Another household's home.
+    Home(HouseholdId),
 }
 
 impl Person {
@@ -357,6 +483,8 @@ impl Person {
             wish: None,
             met: Vec::new(),
             bed: None,
+            visit: None,
+            asked: None,
         }
     }
 
@@ -370,8 +498,13 @@ impl Person {
     pub fn lot(&self) -> Option<LotId> {
         match self.at {
             Whereabouts::Lot(lot) => Some(lot),
-            Whereabouts::Work { .. } => None,
+            Whereabouts::Work { .. } | Whereabouts::Street { .. } => None,
         }
+    }
+
+    #[must_use]
+    pub const fn is_at_work(&self) -> bool {
+        matches!(self.at, Whereabouts::Work { .. })
     }
 
     #[must_use]
@@ -415,7 +548,7 @@ impl Person {
     pub fn remember(&mut self, other: PersonId, by: i32, deed: Deed) {
         self.like(other, by, 0);
         if let Some(feeling) = self.feelings.get_mut(&other) {
-            feeling.over = Some(deed);
+            feeling.note(deed, by);
         }
     }
 

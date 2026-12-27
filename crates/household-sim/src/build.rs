@@ -98,6 +98,7 @@ impl World {
         purse.money -= price;
         self.state.lots.insert(id, lot);
         self.survey_again(id);
+        self.forget_pictures(id);
         let about = match what {
             Build::Move { object, .. } | Build::Sell { object } => Some(*object),
             _ => None,
@@ -290,6 +291,7 @@ impl World {
                     switch: Switch::default(),
                     picture: picture.filter(|_| kind.picture),
                     made: None,
+                    loan: None,
                 };
                 fits(&lot, catalogue, &object, kind)?;
                 lot.objects.insert(ObjectId(self.state.next), object);
@@ -309,6 +311,9 @@ impl World {
             Build::Sell { object: id } => {
                 lot.drop_onto_floor(*id, catalogue);
                 let object = lot.objects.remove(id).ok_or(Refusal::Unknown)?;
+                if object.loan.is_some() {
+                    return Err(Refusal::NotYours);
+                }
                 price -= if object.made.is_some() {
                     self.fetches(household, object.paid)
                 } else {

@@ -21,6 +21,7 @@ use choices::{Deed, Hit};
 use hand::Hand;
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId};
+use household_sim::pass::Terms;
 use household_sim::person::PersonId;
 use household_sim::picture::Album;
 use household_sim::save::Home;
@@ -73,6 +74,8 @@ pub struct Game {
     files: bool,
     /// The household's book is open.
     purse: bool,
+    /// The slip with the other homes is open.
+    street: bool,
     /// The unfolded slip shows how somebody's life goes instead of their day.
     life: bool,
     help: bool,
@@ -106,7 +109,7 @@ impl Game {
         });
         let seed = if keeps { crate::new_seed() } else { 1 };
         let (sim, album) =
-            kept.unwrap_or_else(|| (starter::start(seed, ME, Catalogue::own()), Album::new()));
+            kept.unwrap_or_else(|| (starter::street(seed, ME, Catalogue::own()), Album::new()));
         let mut game = Self {
             lot: LotId(0),
             stage: Stage::new(&mut gpu.world),
@@ -128,6 +131,7 @@ impl Game {
             walls: Walls::Cut,
             files: false,
             purse: false,
+            street: false,
             life: false,
             help: false,
             pointer: None,
@@ -415,12 +419,110 @@ impl Game {
                 self.cue(if well { "talk.well" } else { "talk.badly" }, None);
                 return;
             }
-            _ => return,
+            _ => match self.tell_of_neighbours(event) {
+                Some(told) => told,
+                None => return,
+            },
         };
         self.note(words, bad);
         if !sound.is_empty() {
             self.cue(sound, None);
         }
+    }
+
+    /// What went on between the player's household and another.
+    fn tell_of_neighbours(&self, event: &Event) -> Option<(String, bool, &'static str)> {
+        let (sim, ours) = (&self.sim, self.household());
+        let person = |id: PersonId| sim.person(id);
+        let name = |id: PersonId| person(id).map_or("Somebody", |p| p.name.as_str());
+        let is_ours = |id: PersonId| person(id).is_some_and(|p| p.household == ours);
+        let home = |id: HouseholdId| words::household(sim, id);
+        Some(match *event {
+            Event::CameOver { guest, host, asked } if host == ours => {
+                let how = if asked {
+                    "is here, as asked"
+                } else {
+                    "has dropped in"
+                };
+                (format!("{} {how}", name(guest)), false, "ui.order")
+            }
+            Event::CameOver { guest, host, .. } if is_ours(guest) => {
+                let words = format!("{} was let in at {}", name(guest), home(host));
+                (words, false, "")
+            }
+            Event::TurnedAway {
+                guest,
+                host,
+                because,
+            } if is_ours(guest) || host == ours => {
+                let because = words::closed(because);
+                let door = if host == ours {
+                    "your".into()
+                } else {
+                    home(host) + "'s"
+                };
+                let words = format!("{} turned back at {door} door: {because}", name(guest));
+                (words, is_ours(guest), "")
+            }
+            Event::WentHome { guest, host, went } if is_ours(guest) || host == ours => {
+                let how = match went {
+                    4.. => "after a very good time",
+                    1..4 => "content",
+                    -1..1 => "neither glad nor sorry",
+                    _ => "disappointed",
+                };
+                let from = if host == ours {
+                    "you".into()
+                } else {
+                    home(host)
+                };
+                (format!("{} left {from} {how}", name(guest)), went < -1, "")
+            }
+            Event::Asked { by, guest, at } if is_ours(by) => {
+                let when = words::moment_of(sim, at);
+                (
+                    format!("{} will come {when}", name(guest)),
+                    false,
+                    "ui.order",
+                )
+            }
+            Event::Asked { by, guest, at } if is_ours(guest) => {
+                let when = words::moment_of(sim, at);
+                let words = format!("{} has asked {} over: {when}", name(by), name(guest));
+                (words, false, "ui.order")
+            }
+            Event::DidNotCome { guest, host } if is_ours(guest) || host == ours => {
+                (format!("{} did not come after all", name(guest)), true, "")
+            }
+            Event::Handed {
+                from,
+                to,
+                ref maker,
+                terms,
+                price,
+            } if from == ours || to == ours => {
+                let other = home(if from == ours { to } else { from });
+                let words = match (terms, from == ours) {
+                    (Terms::Give, true) => format!("{maker}'s painting hangs at {other} now"),
+                    (Terms::Give, false) => format!("{other} gave you a painting by {maker}"),
+                    (Terms::Lend, true) => format!("{other} has {maker}'s painting on loan"),
+                    (Terms::Lend, false) => format!("{other} lent you a painting by {maker}"),
+                    (Terms::Sell, true) => format!("{other} paid ${price} for {maker}'s painting"),
+                    (Terms::Sell, false) => format!("You paid {other} ${price} for a painting"),
+                };
+                (words, false, if price > 0 { "money" } else { "built" })
+            }
+            Event::Offered { to, from, .. } if to == ours => {
+                let words = format!("{} would let you have a painting: see Street", home(from));
+                (words, false, "ui.order")
+            }
+            Event::BroughtBack { to } if to == ours => (
+                "A painting that was lent hangs here again".into(),
+                false,
+                "built",
+            ),
+            _ => return None,
+        })
     }
 
     /// What people are heard doing.
@@ -505,14 +607,8 @@ impl Game {
         }
         let returned = home.returned.len();
         self.album.extend(home.album.clone());
-        let east = self
-            .sim
-            .state
-            .lots
-            .values()
-            .map(|l| l.at.0 + i32::from(l.size.0) * 1000)
-            .max();
-        let (household, _) = self.sim.settle_home(home, (east.unwrap_or(0) + 8000, 0));
+        let at = self.sim.next_plot(home.lot.size);
+        let (household, _) = self.sim.settle_home(home, at);
         self.visit(household);
         let name = self
             .sim
@@ -543,6 +639,10 @@ impl Game {
         if self.building.is_some() {
             self.leave_build();
         } else {
+            // One builds at home.
+            if let Some(home) = self.sim.home_of(self.household()) {
+                self.turn_to(home);
+            }
             let wish = self
                 .sim
                 .state
@@ -706,7 +806,7 @@ impl Game {
 
     /// Opens the slip with what can be done there.
     fn offer(&mut self, at: Vec2, hit: Hit) {
-        let all = choices::choices(&self.sim, self.lot, self.selected, hit);
+        let all = choices::choices(&self.sim, self.lot, self.household(), self.selected, hit);
         if all.is_empty() {
             if let Hit::Object(_) = hit {
                 let name = choices::title(&self.sim, self.lot, hit);
@@ -838,7 +938,48 @@ impl Game {
                 self.said = None;
             }
             Press::Files => self.files = !self.files,
-            Press::Purse => self.purse = !self.purse,
+            Press::Purse => (self.purse, self.street) = (!self.purse, false),
+            Press::Street => (self.street, self.purse) = (!self.street, false),
+            Press::LookIn(household) => {
+                if let Some(lot) = self.sim.home_of(household) {
+                    self.turn_to(lot);
+                    self.street = false;
+                }
+            }
+            Press::AskOver(household) => {
+                let all = choices::over(&self.sim, self.selected, self.household(), household);
+                let title = format!("Ask over from {}", words::household(&self.sim, household));
+                let at = self.pointer.unwrap_or(self.frame / 2.0);
+                self.open(at, title, all);
+            }
+            Press::GoOver(to) => {
+                let Some(person) = self.selected else {
+                    self.note("Choose who is to go first", true);
+                    return;
+                };
+                let visit = self.sim.person(person).and_then(|p| p.visit);
+                let there = visit.is_some_and(|visit| visit.host == to);
+                let what = if there {
+                    Activity::GoHome
+                } else {
+                    Activity::Visit { to }
+                };
+                if self.command(Command::Order { person, what }) {
+                    self.cue("ui.order", None);
+                }
+            }
+            Press::Door(welcome) => {
+                self.command(Command::Door(welcome));
+            }
+            Press::Answer(object, takes) => {
+                self.command(Command::Answer { object, takes });
+            }
+            Press::CallBack(object) => {
+                self.command(Command::CallBack(object));
+            }
+            Press::Decline(person) => {
+                self.command(Command::Decline(person));
+            }
             Press::Life(life) => self.life = life,
             Press::Fare(fare) => {
                 self.command(Command::Fare(fare));
@@ -876,7 +1017,7 @@ impl Game {
             Press::OpenHome => self.asks.push(Ask::Pick { pictures: false }),
             Press::StartAnew => {
                 self.leave_build();
-                self.sim = starter::start(crate::new_seed(), ME, Catalogue::own());
+                self.sim = starter::street(crate::new_seed(), ME, Catalogue::own());
                 self.album.clear();
                 self.files = false;
                 if self.keeps {
@@ -924,6 +1065,7 @@ impl Game {
                 });
             }
             Some(&Deed::Select(id)) => self.select(id),
+            Some(&Deed::LookIn(household)) => self.pressed(Press::LookIn(household)),
             Some(&Deed::Call(meal)) => {
                 let home = self.sim.lot(self.lot).and_then(|lot| lot.owner);
                 let all: Vec<PersonId> = home
@@ -944,7 +1086,21 @@ impl Game {
         }
     }
 
+    /// Shows another lot, whoever plays there.
+    fn turn_to(&mut self, lot: LotId) {
+        if self.lot == lot {
+            return;
+        }
+        self.leave_build();
+        (self.lot, self.menu, self.follows) = (lot, None, false);
+        self.camera = Camera::new(self.size());
+    }
+
     fn look(&mut self, id: PersonId) {
+        // Whoever is out is looked for where they are.
+        if let Some(lot) = self.sim.person(id).and_then(|person| person.lot()) {
+            self.turn_to(lot);
+        }
         if let Some(at) = self.stage.whereabouts(id) {
             self.camera.look_at(Vec2::new(at.x, at.z));
             self.follows = true;
@@ -1032,7 +1188,8 @@ impl Game {
             self.said = None;
             return;
         }
-        (self.files, self.help, self.purse) = (false, false, false);
+        (self.files, self.help) = (false, false);
+        (self.purse, self.street) = (false, false);
     }
 
     // ---- the picture ----
@@ -1183,6 +1340,7 @@ impl Game {
             settings: &self.settings,
             files: self.files,
             purse: self.purse,
+            street: self.street,
             life: self.life,
             others: others.map(|(&id, h)| (id, h.name.clone())).collect(),
             help: self.help,
@@ -1276,6 +1434,10 @@ impl Game {
             "building": self.building.is_some(),
             "help": self.help,
             "purse": self.purse,
+            "street": self.street,
+            "at": lot.map(|lot| lot.name.clone()),
+            "guests": self.sim.guests(self.lot).map(|(_, p)| p.name.clone()).collect::<Vec<_>>(),
+            "neighbours": self.neighbours(),
             "says": self.said.as_ref().map(|(_, said)| format!("{said:?}")),
             "walls": lot.map(|l| l.walls.len()),
             "selected": self.selected.map(|id| id.0),
@@ -1288,6 +1450,21 @@ impl Game {
             "tiles": self.tiles(),
         })
         .to_string()
+    }
+
+    fn neighbours(&self) -> Vec<serde_json::Value> {
+        let ours = self.household();
+        let others = self.sim.state.households.iter();
+        let others = others.filter(|(id, _)| **id != ours);
+        let others = others.map(|(&id, home)| {
+            let people = self.sim.members(id).map(|(_, p)| {
+                let liked = self.selected.map(|me| p.liking(me));
+                json!({"name": p.name, "doing": words::doing(&self.sim, p), "likes": liked})
+            });
+            let people: Vec<_> = people.collect();
+            json!({"id": id.0, "name": home.name, "money": home.money, "people": people})
+        });
+        others.collect()
     }
 
     /// Where the corners of the lot's grid are seen, row by row.
@@ -1338,7 +1515,13 @@ impl Game {
             .flat_map(|lot| lot.objects.keys().copied())
             .collect();
         let what = objects.iter().find_map(|&id| {
-            let all = choices::choices(&self.sim, self.lot, self.selected, Hit::Object(id));
+            let all = choices::choices(
+                &self.sim,
+                self.lot,
+                self.household(),
+                self.selected,
+                Hit::Object(id),
+            );
             all.into_iter().find_map(|(name, _, deed)| match deed {
                 choices::Deed::Tell(what) if name == words => Some(what),
                 _ => None,

@@ -387,6 +387,12 @@ fn a_home_moves_into_another_world() {
     // Next door to the one it came from.
     let (second, theirs) = world.settle_home(read, (20_000, 0));
     assert_eq!(world.members(second).count(), 3);
+    let known = world.members(second).flat_map(|(_, p)| p.feelings.keys());
+    assert!(
+        known
+            .into_iter()
+            .all(|id| world.person(*id).is_some_and(|p| p.household == second))
+    );
     assert_eq!(
         world.lot(theirs).unwrap().objects.len(),
         world.lot(lot).unwrap().objects.len()
@@ -401,12 +407,6 @@ fn a_home_moves_into_another_world() {
         }));
     }
     assert_eq!(missed, [], "they moved in after work had begun");
-    let known = world.members(second).flat_map(|(_, p)| p.feelings.keys());
-    assert!(
-        known
-            .into_iter()
-            .all(|id| world.person(*id).is_some_and(|p| p.household == second))
-    );
 }
 
 #[test]
@@ -419,8 +419,8 @@ fn files_that_are_not_right_are_refused() {
             .map(|_| ())
             .unwrap_err()
     };
-    assert!(load(&text.replacen("\"version\":2", "\"version\":0", 1)).contains("never written"));
-    assert!(load(&text.replacen("\"version\":2", "\"version\":3", 1)).contains("newer"));
+    assert!(load(&text.replacen("\"version\":3", "\"version\":0", 1)).contains("never written"));
+    assert!(load(&text.replacen("\"version\":3", "\"version\":4", 1)).contains("newer"));
     assert!(load(&text[..text.len() / 2]).contains("no file"));
     assert!(load("{}").contains("no file"));
     assert!(load(&text.replace("\"size\":[16,13]", "\"size\":[16000,13]")).contains("damaged"));
@@ -477,11 +477,13 @@ fn the_catalogue_is_checked_like_anybodys() {
 /// What game-server sends of a world at once (docs/server.md).
 #[test]
 fn a_home_in_use_fits_a_snapshot() {
-    let (mut world, _) = home();
-    for _ in 0..3 * DAY {
-        world.step();
+    let street = starter::street(1, PlayerId(1), Catalogue::own());
+    for (mut world, most) in [(home().0, 20_000), (street, 60_000)] {
+        for _ in 0..3 * DAY {
+            world.step();
+        }
+        let bytes = world.bytes().len();
+        println!("{bytes} bytes");
+        assert!(bytes < most, "{bytes} bytes");
     }
-    let bytes = world.bytes().len();
-    println!("{bytes} bytes");
-    assert!(bytes < 20_000, "{bytes} bytes");
 }

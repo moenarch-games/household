@@ -2,14 +2,18 @@
 //! troubles them. Always on the screen, so short.
 
 use household_sim::catalogue::{Need, Service, Skill};
+use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
+use household_sim::music::PLEASES;
 use household_sim::pass::Terms;
 use household_sim::person::{DAY, Deed, LOW, MINUTE, Moment, Person, PersonId, Trait, Whereabouts};
 use household_sim::purse::Fare;
 use household_sim::street::{Closed, Welcome};
 use household_sim::survey::Trouble;
 use household_sim::task::{Activity, Manner, Setback, Step, Task, Why};
-use household_sim::wish::{ABROAD, CHARM, CLOSE, DINNERS, EVENINGS, GOOD, PICTURES, Wish};
+use household_sim::wish::{
+    ABROAD, CHARM, CLOSE, CONCERTS, DINNERS, EVENINGS, GOOD, PICTURES, Wish,
+};
 use household_sim::work::{ENTRY, Hours, Line, Mark};
 use household_sim::world::World;
 
@@ -69,7 +73,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::Mess => "the room is a mess",
         Moment::Paid => "was paid",
         Moment::MissedWork => "missed work",
-        Moment::Sold => "sold a picture",
+        Moment::Sold => "sold something they made",
         Moment::Alone => "feels alone",
         Moment::Fulfilled => "has got what they wished for",
         Moment::Farther => "is getting somewhere",
@@ -86,8 +90,10 @@ fn moment(what: Moment) -> &'static str {
         Moment::PoorVisit => "was a poorly kept guest",
         Moment::HadGuests => "liked having somebody in",
         Moment::Overrun => "would rather have had their peace",
-        Moment::Valued => "has something hanging next door",
+        Moment::Valued => "has something of theirs next door",
         Moment::FriendNearby => "has a friend close by",
+        Moment::Heard => "was listened to",
+        Moment::Harvested => "brought in a harvest",
     }
 }
 
@@ -107,6 +113,9 @@ pub fn skill(skill: Skill) -> &'static str {
         Skill::Cooking => "Cooking",
         Skill::Painting => "Painting",
         Skill::Learning => "Learning",
+        Skill::Music => "Music",
+        Skill::Woodwork => "Woodwork",
+        Skill::Gardening => "Gardening",
     }
 }
 
@@ -116,20 +125,31 @@ pub fn wish(world: &World, what: Wish) -> String {
         Wish::Skill(Skill::Cooking, _) => "to be a really good cook".into(),
         Wish::Skill(Skill::Painting, _) => "to be a really good painter".into(),
         Wish::Skill(Skill::Learning, _) => "to be well read".into(),
+        Wish::Skill(Skill::Music, _) => "to play really well".into(),
+        Wish::Skill(Skill::Woodwork, _) => "to be a really good joiner".into(),
+        Wish::Skill(Skill::Gardening, _) => "to have a green thumb".into(),
         Wish::Post(line, grade) => {
             let title = line.titles()[usize::from(grade).min(3)].to_lowercase();
             let head = title.starts_with("head") || title.starts_with("second");
-            format!("to be {} {title}", if head { "the" } else { "a" })
+            let one = if head {
+                "the"
+            } else if title.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
+            format!("to be {one} {title}")
         }
         Wish::Room => "a fine room of their own".into(),
-        Wish::Show => "a wall of their own pictures".into(),
+        Wish::Show => "good things of their own making here".into(),
         Wish::Table => "good dinners with everybody".into(),
         Wish::Friend(other) => {
             let name = world.person(other).map_or("somebody", |p| &p.name);
             format!("to be close to {name}")
         }
         Wish::Guests => "good dinners with guests".into(),
-        Wish::Hung => "to have pictures in other homes".into(),
+        Wish::Hung => "to have their work in other homes".into(),
+        Wish::Audience => "to be listened to when they play".into(),
     }
 }
 
@@ -158,10 +178,19 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
             },
         },
         Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
-        Wish::Show => format!("{has} of {PICTURES} hang here, quality {GOOD} or more"),
+        Wish::Show => format!("{has} of {PICTURES} are here, quality {GOOD} or more"),
+        Wish::Audience => {
+            let plays = person.skill(Skill::Music);
+            if plays < PLEASES {
+                format!("music {plays} of {PLEASES}, and somebody who listens")
+            } else {
+                let days = wished.count;
+                format!("{days} of {CONCERTS} days with somebody listening")
+            }
+        }
         Wish::Table => format!("{has} of {DINNERS}: all in one room, quality {GOOD}"),
         Wish::Guests => format!("{has} of {EVENINGS}: a guest at the table, quality {GOOD}"),
-        Wish::Hung => format!("{has} of {ABROAD} hang next door, quality {GOOD} or more"),
+        Wish::Hung => format!("{has} of {ABROAD} are next door, quality {GOOD} or more"),
         Wish::Friend(_) => format!("both think well of each other: {has} of {CLOSE}"),
     }
 }
@@ -186,6 +215,9 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::GaveSomething => "gave them something",
         Deed::LentSomething => "lent them something",
         Deed::WantedMoney => "wanted money for it",
+        Deed::PlayedWell => "plays well for them",
+        Deed::PlayedBadly => "practises in their ears",
+        Deed::PlayedTogether => "played together",
     }
 }
 
@@ -288,6 +320,9 @@ pub fn line(line: Line) -> &'static str {
         Line::Kitchen => "Go to a canteen kitchen",
         Line::Signs => "Go to a sign workshop",
         Line::Buses => "Go to the buses",
+        Line::Joinery => "Go to a joiner's",
+        Line::Concerts => "Go to the concert hall",
+        Line::Nursery => "Go to a plant nursery",
     }
 }
 
@@ -319,6 +354,7 @@ pub fn setback(because: Setback) -> &'static str {
         Setback::NoStove => "there is no stove",
         Setback::NoFridge => "there is no fridge",
         Setback::NoSink => "there is no sink",
+        Setback::NoUse => "there is nothing to do there now",
         Setback::NotNow => "it is a bad moment",
         Setback::Pressing => "something was more pressing",
         Setback::Cancelled => "it was called off",
@@ -355,6 +391,10 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
                 Manner::Teach => format!("show {name} something"),
                 Manner::Learn => format!("learn from {name}"),
             }
+        }
+        Activity::Listen { to } => {
+            let name = world.person(to).map_or("somebody", |p| &p.name);
+            format!("listen to {name}")
         }
         Activity::Work => "go to work".into(),
         Activity::Visit { to } => format!("go to {}", household(world, to)),
@@ -456,6 +496,10 @@ fn busy(world: &World, person: &Person, lot: LotId) -> String {
                 Manner::Teach => format!("Showing {name} something"),
                 Manner::Learn => format!("Learning from {name}"),
             }
+        }
+        Activity::Listen { to } => {
+            let name = world.person(to).map_or("somebody", |p| &p.name);
+            format!("Listening to {name} play")
         }
         Activity::Work => "Leaving for work".into(),
         Activity::Visit { .. } => "Setting out".into(),
@@ -578,9 +622,30 @@ pub fn home_trouble(world: &World, lot: LotId, trouble: &Trouble) -> String {
         }
         Trouble::NoWayTo(object) => format!("Nobody can get to the {}", name(object)),
         Trouble::NotPrivate(object) => format!("The {} wants a room with a door", name(object)),
+        Trouble::NoSun(object) => format!("The {} gets no sun in the house", name(object)),
         Trouble::Missing(what) => format!("There is no {} anybody can use", service(what)),
         Trouble::Beds(1) => "One bed too few".into(),
         Trouble::Beds(few) => format!("{few} beds too few"),
+    }
+}
+
+/// How what grows on something stands.
+pub fn ground(ground: Ground) -> String {
+    match ground {
+        Ground::Bare => "nothing sown".into(),
+        Ground::Growing(share) => format!("{share}% grown"),
+        Ground::Dry(share) => format!("{share}% grown, and dry"),
+        Ground::Ripe => "ripe".into(),
+    }
+}
+
+/// What somebody sold that took a skill to make.
+pub fn sold(skill: Option<Skill>) -> &'static str {
+    match skill {
+        Some(Skill::Painting) => "a picture",
+        Some(Skill::Woodwork) => "a piece of furniture",
+        Some(Skill::Learning) => "a piece to the paper",
+        _ => "something",
     }
 }
 

@@ -46,12 +46,12 @@ pub struct Figure {
 }
 
 /// The clip of a movement with something, or nothing, in the hands.
-fn clip(pose: &Pose) -> &'static str {
-    let snack = pose.prop == Some("prop.snack");
-    match pose.movement {
-        Movement::Stand if pose.prop.is_some() => "carry",
+pub fn clip(movement: Movement, prop: Option<&str>) -> &'static str {
+    let snack = prop == Some("prop.snack");
+    match movement {
+        Movement::Stand if prop.is_some() => "carry",
         Movement::Stand => "stand",
-        Movement::Walk if pose.prop.is_some() => "walk-carry",
+        Movement::Walk if prop.is_some() => "walk-carry",
         Movement::Walk => "walk",
         Movement::Reach => "reach",
         Movement::Chop => "chop",
@@ -72,6 +72,23 @@ fn clip(pose: &Pose) -> &'static str {
         Movement::Talk => "talk",
         Movement::Laugh => "laugh",
         Movement::Quarrel => "quarrel",
+        Movement::PlayKeys | Movement::Write => "sit-keys",
+        Movement::Strum => "strum",
+        Movement::SitGame => "sit-game",
+        Movement::Saw => "saw",
+        Movement::Dig => "dig",
+        Movement::Dance => "dance",
+        Movement::Stretch => "stretch",
+        Movement::Bathe => "bathe",
+    }
+}
+
+/// What a body does in a kit that does not have the movement yet.
+const fn at_rest(posture: Posture) -> &'static str {
+    match posture {
+        Posture::Stand => "stand",
+        Posture::Sit => "sit",
+        Posture::Lie => "sleep",
     }
 }
 
@@ -137,7 +154,7 @@ impl Figure {
         seconds: f32,
         speed: f32,
     ) {
-        if clip(&to) != clip(&self.shown) {
+        if clip(to.movement, to.prop) != clip(self.shown.movement, self.shown.prop) {
             self.from.clone_from(&self.pose);
             self.fade = 1.0;
             self.time = 0.0;
@@ -185,9 +202,10 @@ impl Figure {
             return;
         };
         self.pose = skeleton.rest_pose();
-        let name = clip(&self.shown);
+        let name = clip(self.shown.movement, self.shown.prop);
         let clips = models.clips.get(&self.body).map_or(&[][..], Vec::as_slice);
-        if let Some(clip) = find(clips, name).or_else(|| find(clips, "stand")) {
+        let rest = at_rest(self.shown.posture);
+        if let Some(clip) = find(clips, name).or_else(|| find(clips, rest)) {
             let long = clip.duration();
             let time = if long > 0.0 { self.time % long } else { 0.0 };
             let _ = clip.sample(time, &mut self.pose);

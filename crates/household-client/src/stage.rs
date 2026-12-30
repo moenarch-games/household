@@ -7,6 +7,7 @@ use crate::release::Release;
 use crate::shape::Shaper;
 use household_sim::catalogue::{Movement, Posture, Prop, Stands};
 use household_sim::grid::{Along, Edge, Spot, Tile, Turn};
+use household_sim::grow::Ground;
 use household_sim::home::{At, Lot, LotId, ObjectId, ThingId, ThingKind, Wall};
 use household_sim::person::{Person, PersonId};
 use household_sim::picture::{Album, PictureId};
@@ -188,6 +189,9 @@ pub struct Stage {
     speck: MeshId,
     things: Vec<Drawn>,
     things_of: Vec<(ThingId, &'static str, Spot, i32)>,
+    /// What is on furniture only now and then: what grows there, the guitar on its stand.
+    passing: Vec<Drawn>,
+    passing_of: Vec<(String, Mat4)>,
     people: BTreeMap<PersonId, Figure>,
     marks: Vec<Drawn>,
     marks_of: Vec<Mark>,
@@ -227,6 +231,9 @@ fn prop(hands: Prop) -> &'static str {
         Prop::Brush => "prop.brush",
         Prop::Can => "prop.can",
         Prop::Snack => "prop.snack",
+        Prop::Guitar => "prop.guitar",
+        Prop::Saw => "prop.saw",
+        Prop::Hoe => "prop.hoe",
     }
 }
 
@@ -246,6 +253,8 @@ impl Stage {
             speck: world.add_mesh(&speck.finish()),
             things: Vec::new(),
             things_of: Vec::new(),
+            passing: Vec::new(),
+            passing_of: Vec::new(),
             people: BTreeMap::new(),
             marks: Vec::new(),
             marks_of: Vec::new(),
@@ -261,7 +270,8 @@ impl Stage {
             .chain(self.garden.drain(..))
             .chain(self.shining.drain(..).map(|part| part.drawn))
             .chain(leaves);
-        for drawn in all.chain(self.things.drain(..)).chain(self.marks.drain(..)) {
+        let all = all.chain(self.things.drain(..));
+        for drawn in (all.chain(self.passing.drain(..))).chain(self.marks.drain(..)) {
             drawn.remove(world);
         }
         for figure in std::mem::take(&mut self.people).into_values() {
@@ -269,6 +279,7 @@ impl Stage {
         }
         (self.built, self.garden_of) = (None, None);
         self.things_of.clear();
+        self.passing_of.clear();
         self.marks_of.clear();
         let pictures = std::mem::take(&mut self.pictures).into_values();
         for (texture, material) in pictures.chain(std::mem::take(&mut self.paintings).into_values())
@@ -327,6 +338,7 @@ impl Stage {
         }
         self.shine(world, view);
         self.show_things(world, view, lot);
+        self.show_passing(world, view, lot);
         self.show_people(world, view);
         self.swing(world, view);
         if self.marks_of != view.marks {
@@ -401,7 +413,9 @@ impl Stage {
                 .picture
                 .and_then(|id| self.picture(world, view.album, id))
                 .or_else(|| {
-                    let made = object.made.as_ref()?;
+                    // Of what is made here only what hangs can be a painting.
+                    let hangs = kind.shape.stands == Stands::Wall;
+                    let made = object.made.as_ref().filter(|_| hangs)?;
                     Some(self.painting(world, id, i32::from(made.quality)))
                 });
             for layer in self.models.look(world, kind.shape.model.as_str()) {
@@ -734,6 +748,59 @@ impl Stage {
             }
         }
         self.things_of = shown;
+    }
+
+    /// What a piece carries for now, if the kit has a model of it: `.idle` while nobody has taken
+    /// it, `.used` while somebody is at it, and `.sown`, `.young` and `.ripe` as something grows.
+    fn show_passing(&mut self, world: &mut World, view: &View, lot: &Lot) {
+        let errands = |acting: bool| -> Vec<ObjectId> {
+            let here = view.sim.state.people.values();
+            here.filter(|person| person.lot() == Some(view.lot))
+                .filter_map(|person| person.queue.first())
+                .filter_map(|task| if acting { task.acting() } else { task.errand() })
+                .filter_map(|errand| Some(errand.offer?.0))
+                .collect()
+        };
+        let (taken, used) = (errands(false), errands(true));
+        let mut shown: Vec<(String, Mat4)> = Vec::new();
+        for (id, object, kind) in lot.furniture(view.sim.catalogue()) {
+            if view.lifted == Some(id) {
+                continue;
+            }
+            let model = kind.shape.model.as_str();
+            let mut add = |how: &str| {
+                let name = format!("{model}.{how}");
+                if self.models.has(&name) {
+                    let place = Mat4::from_translation(metres(object.middle(kind)));
+                    shown.push((name, place * turned(object.turn)));
+                }
+            };
+            match object.ground(kind) {
+                Some(Ground::Growing(..30) | Ground::Dry(..30)) => add("sown"),
+                Some(Ground::Growing(_) | Ground::Dry(_)) => add("young"),
+                Some(Ground::Ripe) => add("ripe"),
+                Some(Ground::Bare) | None => {}
+            }
+            if used.contains(&id) {
+                add("used");
+            }
+            if !taken.contains(&id) {
+                add("idle");
+            }
+        }
+        if shown == self.passing_of {
+            return;
+        }
+        for drawn in self.passing.drain(..) {
+            drawn.remove(world);
+        }
+        for (name, place) in &shown {
+            for layer in self.models.look(world, name) {
+                self.passing
+                    .push(Drawn::new(world, instance(layer, *place)));
+            }
+        }
+        self.passing_of = shown;
     }
 
     fn show_people(&mut self, world: &mut World, view: &View) {

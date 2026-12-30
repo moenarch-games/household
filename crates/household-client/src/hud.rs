@@ -910,10 +910,14 @@ impl Hud {
             let size = Vec2::new(each - 5.0, 22.0);
             self.button(&words, place, size, home.fare == fare, Press::Fare(fare));
         }
-        let line = "For a helping. They taste it, and think of the cook accordingly";
-        self.fitted(line, pen + Vec2::new(0.0, 176.0), 12.0, room, ink(0.6));
+        let line = match home.larder {
+            0 => "For a helping. They taste it, and think of the cook accordingly".into(),
+            1 => "One helping of their own in the larder: cheaper, and fresher".into(),
+            own => format!("{own} helpings of their own in the larder: cheaper, and fresher"),
+        };
+        self.fitted(&line, pen + Vec2::new(0.0, 176.0), 12.0, room, ink(0.6));
         let line = format!(
-            "A picture painted here fetches {}% of its price today",
+            "What is made here to be sold fetches {}% of its price today",
             home.eager
         );
         self.fitted(&line, pen + Vec2::new(0.0, 197.0), 13.0, room, ink(0.8));
@@ -1015,9 +1019,11 @@ impl Hud {
         for offer in &home.offers {
             let from = words::household(sim, offer.from);
             let made = sim.lot_of(offer.object).and_then(|lot| {
-                let made = sim.lot(lot)?.objects.get(&offer.object)?.made.as_ref()?;
+                let (object, kind) = sim.lot(lot)?.object(sim.catalogue(), offer.object)?;
+                let made = object.made.as_ref()?;
                 let good = words::quality(i32::from(made.quality));
-                Some(format!("a {good} painting by {}", made.name))
+                let what = kind.name.to_lowercase();
+                Some(format!("a {good} {what} by {}", made.name))
             });
             let made = made.unwrap_or("something that is gone".into());
             let words = match offer.terms {
@@ -1059,7 +1065,9 @@ impl Hud {
             let left = until
                 .saturating_sub(sim.state.step)
                 .div_ceil(household_sim::person::DAY);
-            let words = format!("{maker}'s painting is lent to {there}, {left} days more");
+            let kind = sim.catalogue().kind_of(&object.kind);
+            let what = kind.map_or("work".into(), |kind| kind.name.to_lowercase());
+            let words = format!("{maker}'s {what} is lent to {there}, {left} days more");
             small(self, &words, y, 80.0, ink(0.8));
             let place = Vec2::new(x + room - 66.0, y);
             self.button("Fetch it", place, button, false, Press::CallBack(*id));
@@ -1695,8 +1703,12 @@ impl Hud {
                 "the neighbours: who is in, who owes whom, asking over, what is offered",
             ),
             (
-                "A painting",
+                "What they make",
                 "can be given, lent or sold while a neighbour is with you, or you with them",
+            ),
+            (
+                "The garden",
+                "is sown, watered and picked, and goes into what is cooked",
             ),
             (
                 "Build",

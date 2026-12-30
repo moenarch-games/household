@@ -72,6 +72,10 @@ fn practise(world: &mut World, id: PersonId, skill: Skill, keeps: bool) {
         }
         Skill::Painting => at(world, id, "easel", u8::from(keeps)),
         Skill::Learning => at(world, id, "bookshelf", 0),
+        Skill::Music => at(world, id, "guitar", 0),
+        Skill::Woodwork => at(world, id, "workbench", u8::from(keeps)),
+        // Whatever there is to do for it: the rest is refused.
+        Skill::Gardening => (0..3).for_each(|offer| at(world, id, "vegetable-bed", offer)),
     }
 }
 
@@ -173,9 +177,11 @@ fn follow(world: &mut World, id: PersonId, ids: &[PersonId]) {
             }
         }
         Wish::Show => {
-            let good = world.state.people[&id].skill(Skill::Painting) >= 45;
-            practise(world, id, Skill::Painting, good);
+            let craft = world.craft(&world.state.people[&id]);
+            let good = world.state.people[&id].skill(craft) >= 45;
+            practise(world, id, craft, good);
         }
+        Wish::Audience => practise(world, id, Skill::Music, false),
         Wish::Table => {
             if world.minute() / 60 == 17 {
                 tell(world, id, Activity::Cook { hob: None });
@@ -243,7 +249,7 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Came {
                     format!("{:?} {has}/{of}", wished.what)
                 });
                 format!(
-                    "\n    {} c/p/l {}, likes {}, {work}, met {}, wants {wish}",
+                    "\n    {} c/p/l/m/w/g {}, likes {}, {work}, met {}, wants {wish}",
                     p.name,
                     skills.join("/"),
                     likes.join("/"),

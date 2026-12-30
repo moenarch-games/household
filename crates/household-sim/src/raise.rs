@@ -38,6 +38,23 @@ pub(crate) fn from_2(file: &mut Value) {
     }
 }
 
+/// From version 3, where nothing grew.
+pub(crate) fn from_3(file: &mut Value) {
+    let barren = |lot: &mut Value| {
+        each(lot.get_mut("objects"), |object| {
+            add(object, json!({"crop": null}));
+        });
+    };
+    let empty = |home: &mut Value| add(home, json!({"larder": 0}));
+    if let Some(state) = file.get_mut("state") {
+        each(state.get_mut("lots"), barren);
+        each(state.get_mut("households"), empty);
+    } else {
+        file.get_mut("lot").into_iter().for_each(barren);
+        file.get_mut("household").into_iter().for_each(empty);
+    }
+}
+
 fn owned(lot: &mut Value) {
     each(lot.get_mut("objects"), |object| {
         add(object, json!({"loan": null}));

@@ -102,6 +102,21 @@ pub enum Movement {
     Listen,
     Laugh,
     Quarrel,
+    /// Sitting, with both hands on the keys of an instrument.
+    PlayKeys,
+    /// Sitting, with an instrument in one's lap.
+    Strum,
+    /// Sitting at a board, thinking and moving a piece.
+    SitGame,
+    /// Sitting at a desk.
+    Write,
+    Saw,
+    /// With a hoe in the earth.
+    Dig,
+    Dance,
+    Stretch,
+    /// Lying under foam up to the chin.
+    Bathe,
 }
 
 /// How a person is at a place.
@@ -210,8 +225,37 @@ pub struct Offer {
     pub prop: Option<Prop>,
     /// What a finished piece of work is sold for, at the least and at the most.
     pub earns: Option<(i32, i32)>,
-    /// What is made is hung up at home instead of sold.
-    pub keeps: bool,
+    /// What is made is this kind, and stays at home instead of being sold.
+    pub makes: Option<Key>,
+    /// Whoever is in the room hears it, and likes it as far as it is done well.
+    pub heard: bool,
+    /// What it gives besides while somebody does it with them: at the same thing, or, if it is
+    /// heard, in the same room. Percent of a need in an hour.
+    pub together: Vec<(Need, i32)>,
+    /// What it does for what grows there.
+    pub tends: Option<Tends>,
+}
+
+/// Work on something that grows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tends {
+    Sow,
+    Water,
+    Harvest,
+}
+
+/// What a kind bears when it is looked after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grows {
+    /// From sowing, or from the last harvest, to the next.
+    pub days: i32,
+    /// Helpings in a harvest, picked by somebody who knows a bit about it.
+    pub portions: i32,
+    /// It bears again and again and is not sown.
+    #[serde(default)]
+    pub lasts: bool,
 }
 
 /// The part a thing plays in an errand of several steps.
@@ -239,10 +283,20 @@ pub enum Skill {
     Painting,
     /// What is in books.
     Learning,
+    Music,
+    Woodwork,
+    Gardening,
 }
 
 impl Skill {
-    pub const ALL: [Self; 3] = [Self::Cooking, Self::Painting, Self::Learning];
+    pub const ALL: [Self; 6] = [
+        Self::Cooking,
+        Self::Painting,
+        Self::Learning,
+        Self::Music,
+        Self::Woodwork,
+        Self::Gardening,
+    ];
 }
 
 /// What somebody has in their hands.
@@ -257,6 +311,9 @@ pub enum Prop {
     Brush,
     Can,
     Snack,
+    Guitar,
+    Saw,
+    Hoe,
 }
 
 /// A kind of furniture.
@@ -275,6 +332,7 @@ pub struct Kind {
     pub picture: bool,
     /// People make it themselves; it cannot be bought.
     pub made: bool,
+    pub grows: Option<Grows>,
 }
 
 impl Kind {
@@ -354,6 +412,9 @@ pub mod limits {
     pub const GIVES: i32 = 900;
     pub const MINUTES: i32 = 720;
     pub const BRIGHT: i32 = 3000;
+    /// Days until something can be picked, and helpings of it.
+    pub const DAYS: i32 = 60;
+    pub const PORTIONS: i32 = 40;
 }
 
 // The two texts as they are written: metres and names.
@@ -424,8 +485,12 @@ struct OfferText {
     skill: Option<Skill>,
     prop: Option<Prop>,
     earns: Option<(i32, i32)>,
+    makes: Option<Key>,
     #[serde(default)]
-    keeps: bool,
+    heard: bool,
+    #[serde(default)]
+    together: BTreeMap<Need, i32>,
+    tends: Option<Tends>,
 }
 
 const fn hundred() -> i32 {
@@ -450,6 +515,7 @@ struct KindText {
     picture: bool,
     #[serde(default)]
     made: bool,
+    grows: Option<Grows>,
 }
 
 #[derive(Deserialize)]
@@ -590,7 +656,7 @@ fn offer(text: OfferText, shape: &Shape) -> Result<Offer, String> {
         || format!("{least} to {most} minutes"),
     )?;
     check(
-        text.gives.values().all(|by| by.abs() <= limits::GIVES),
+        (text.gives.values().chain(text.together.values())).all(|by| by.abs() <= limits::GIVES),
         || format!("{:?} gives too much", text.doing),
     )?;
     check((1..=100).contains(&text.quality), || {
@@ -601,6 +667,9 @@ fn offer(text: OfferText, shape: &Shape) -> Result<Offer, String> {
             "it earns too much".into()
         })?;
     }
+    check(text.makes.is_none() || text.earns.is_some(), || {
+        format!("nobody can say what {:?} is worth", text.doing)
+    })?;
     for words in text.verb.iter().chain([&text.doing]) {
         check(plain(words, limits::NAME), || {
             format!("the words {words:?}")
@@ -623,7 +692,10 @@ fn offer(text: OfferText, shape: &Shape) -> Result<Offer, String> {
         skill: text.skill,
         prop: text.prop,
         earns: text.earns,
-        keeps: text.keeps,
+        makes: text.makes,
+        heard: text.heard,
+        together: text.together.into_iter().collect(),
+        tends: text.tends,
     })
 }
 
@@ -668,6 +740,13 @@ impl Catalogue {
                 format!("{key} is there twice")
             })?;
         }
+        for kind in kinds.values() {
+            for made in kind.offers.iter().filter_map(|offer| offer.makes.as_ref()) {
+                check(kinds.get(made).is_some_and(|kind: &Kind| kind.made), || {
+                    format!("{}: nobody can make {made}", kind.key)
+                })?;
+            }
+        }
         for finish in uses.paints.iter().chain(&uses.floors) {
             check(
                 (0..=limits::PRICE).contains(&finish.price) && plain(&finish.name, limits::NAME),
@@ -705,6 +784,17 @@ impl Catalogue {
         check(text.offers.len() <= limits::OFFERS, || {
             "too many offers".into()
         })?;
+        if let Some(grows) = &text.grows {
+            check(
+                (1..=limits::DAYS).contains(&grows.days)
+                    && (1..=limits::PORTIONS).contains(&grows.portions),
+                || "what it bears".into(),
+            )?;
+        }
+        check(
+            text.grows.is_some() || text.offers.iter().all(|offer| offer.tends.is_none()),
+            || "nothing grows on it".into(),
+        )?;
         let offers = text.offers.into_iter().map(|text| offer(text, &shape));
         Ok(Kind {
             key: text.key,
@@ -717,10 +807,11 @@ impl Catalogue {
             shape,
             picture: text.picture,
             made: text.made,
+            grows: text.grows,
         })
     }
 
-    /// The game's own: the shapes of the pinned kit (`assets/household-kit.shapes.json`) and what
+    /// The game's own: the shapes of its kit (`assets/household-kit.shapes.json`) and what
     /// they are for (`crates/household-sim/catalogue.json`).
     ///
     /// # Panics
@@ -738,12 +829,6 @@ impl Catalogue {
     #[must_use]
     pub fn kind_of(&self, key: &Key) -> Option<&Kind> {
         self.kinds.get(key)
-    }
-
-    /// What a picture painted at home becomes.
-    #[must_use]
-    pub fn made(&self) -> Option<&Kind> {
-        self.kinds.values().find(|kind| kind.made)
     }
 
     #[must_use]

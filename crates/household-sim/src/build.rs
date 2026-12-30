@@ -292,6 +292,7 @@ impl World {
                     picture: picture.filter(|_| kind.picture),
                     made: None,
                     loan: None,
+                    crop: None,
                 };
                 fits(&lot, catalogue, &object, kind)?;
                 lot.objects.insert(ObjectId(self.state.next), object);

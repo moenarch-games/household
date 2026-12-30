@@ -37,10 +37,16 @@ block of the shape's size, so a thing whose model is missing or refused can stil
   the game uses it as part of something larger, such as chopping), `doing` (the words on the card),
   `movement`, `minutes` from and to, `until` a need is met, `gives` (percent of a need in an hour, up
   to 900 either way), `quality`, `places`, and `private`, `noise`, `asleep`, `skill`, `prop`, `earns`. `skill` is what doing it
-  teaches; `earns` is what comes of it, from a beginner and from a master, and with `keeps` it is hung
-  up at home instead of sold.
-- `made`: the kind that is hung up then. One in a catalogue, on a shape for the wall; nobody can buy
-  it.
+  teaches; `earns` is what comes of it, from a beginner and from a master, and `makes` names the kind it
+  becomes when it stays at home instead of being sold.
+- `made`: people make this kind themselves and nobody can buy it. It hangs on a wall or stands on the
+  floor, where there is room for it.
+- `together`, in an offer: what it gives besides while somebody else does the same there. `heard`: who
+  is in the room hears it, likes it by the player's `skill`, and may sit down to listen; two who are
+  heard in one room are together too.
+- `grows`: `days` until it can be picked, `portions` in a harvest (at most 60 and 40), and whether it
+  `lasts` or is sown each time. Offers that see to it say what they do in `tends`: `sow`, `water` or
+  `harvest`, and can be taken up only when that is of use. It grows by day, outside, while it is wet.
 - `service` says what it counts as when somebody plans: `cold-store`, `worktop`, `hob` and so on. A
   person who cooks looks for a `hob`, not for the game's stove, so another maker's stove works at once.
 - Movements, needs, skills and props are the game's own lists. A thing cannot bring a new one yet.
@@ -50,8 +56,9 @@ block of the shape's size, so a thing whose model is missing or refused can stil
 - A glTF binary with one scene, in metres, standing at height 0 with its front to `+z`.
 - Materials named `picture` show the player's picture, `glow` and `screen` shine while the lamp or
   the screen is on.
-- The game's own pieces keep to the triangle counts and textures in asset-tooling's
-  `docs/household-kit.md`. For a stranger's piece the limits are still to be chosen.
+- Models named after a piece's and one of these are shown on it for a while: `.idle` while nobody has
+  taken it, `.used` while somebody is at it, `.sown`, `.young` and `.ripe` as something grows.
+- The game's own pieces keep to the triangle counts and textures in `kit/build.ts`. For a stranger's piece the limits are still to be chosen.
 
 ## Where it is checked
 
@@ -77,8 +84,8 @@ A player's picture is the first thing that comes from outside.
 
 A painting is a piece of furniture like any other, with who made it and how good it is (`Object.made`)
 beside its kind. It moves with the home's file; its maker's name stays when the maker does not come
-along. If the household has pictures of the player's, one of them is its motif. The next things made
-at home can use the same field.
+along. If the household has pictures of the player's, one of them is its motif. The stools and shelves
+of the workbench use the same field, and one sits as well on a stool as it was made.
 
 ## What is missing before players can bring furniture
 

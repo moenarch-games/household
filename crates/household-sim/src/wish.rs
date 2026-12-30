@@ -3,8 +3,9 @@
 
 use crate::catalogue::Skill;
 use crate::home::{HouseholdId, ObjectId};
+use crate::music::PLEASES;
 use crate::person::{DAY, HOUR, Moment, Person, PersonId, Trait};
-use crate::work::{GRADES, Line};
+use crate::work::{ENTRY, GRADES, Line};
 use crate::world::{Event, World};
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +17,7 @@ pub enum Wish {
     Post(Line, u8),
     /// A room of their own to sleep in, and a pleasant one.
     Room,
-    /// To have a wall of good pictures they painted themselves.
+    /// To have good things around them that they made themselves: pictures, stools, shelves.
     Show,
     /// Good dinners with everybody at the table.
     Table,
@@ -24,8 +25,10 @@ pub enum Wish {
     Friend(PersonId),
     /// Good dinners at home with somebody from another.
     Guests,
-    /// To have good pictures of theirs hang in other homes.
+    /// To have good things of theirs in other homes.
     Hung,
+    /// To play well for somebody who sits down to listen.
+    Audience,
 }
 
 /// A wish and how far it has come.
@@ -50,10 +53,11 @@ pub struct Met {
 
 pub const DINNERS: u8 = 8;
 pub const PICTURES: i32 = 5;
-/// Dinners with guests, and pictures in other homes.
+/// Dinners with guests, things in other homes, and days on which they were listened to.
 pub const EVENINGS: u8 = 4;
 pub const ABROAD: i32 = 3;
-/// How good a dinner or a picture has to be.
+pub const CONCERTS: u8 = 6;
+/// How good a dinner or something made has to be.
 pub const GOOD: i16 = 60;
 /// How charming a room of one's own is to be.
 pub const CHARM: i32 = 12;
@@ -110,6 +114,12 @@ impl World {
             Wish::Show => (self.shown(id, person).min(PICTURES), PICTURES),
             Wish::Table => (i32::from(wished.count), i32::from(DINNERS)),
             Wish::Guests => (i32::from(wished.count), i32::from(EVENINGS)),
+            Wish::Audience => {
+                // Until they play well enough that is what counts.
+                let skill = person.skill(Skill::Music).min(PLEASES) / 4;
+                let heard = 10 * i32::from(wished.count);
+                (skill + heard, PLEASES / 4 + 10 * i32::from(CONCERTS))
+            }
             Wish::Hung => (
                 self.hung_elsewhere(id, person.household).min(ABROAD),
                 ABROAD,
@@ -134,7 +144,26 @@ impl World {
         (theirs && !plan.rooms[room].outdoors).then_some(plan.rooms[room].charm)
     }
 
-    /// Good pictures of somebody's own that hang in their home.
+    /// What somebody makes best with their hands.
+    #[must_use]
+    pub fn craft(&self, person: &Person) -> Skill {
+        if person.skill(Skill::Woodwork) > person.skill(Skill::Painting) {
+            Skill::Woodwork
+        } else {
+            Skill::Painting
+        }
+    }
+
+    /// Whether somebody's home has anything to practise something with.
+    fn has_means(&self, person: &Person, skill: Skill) -> bool {
+        let lot = self.home_of(person.household).and_then(|lot| self.lot(lot));
+        lot.is_some_and(|lot| {
+            let mut all = lot.furniture(self.catalogue());
+            all.any(|(_, _, kind)| kind.offers.iter().any(|offer| offer.skill == Some(skill)))
+        })
+    }
+
+    /// Good things of somebody's own making in their home.
     fn shown(&self, id: PersonId, person: &Person) -> i32 {
         let lot = self.home_of(person.household).and_then(|lot| self.lot(lot));
         let objects = lot.into_iter().flat_map(|lot| lot.objects.values());
@@ -144,7 +173,7 @@ impl World {
             .count() as i32
     }
 
-    /// Good pictures at home that carry their name, for whoever does not know their number.
+    /// Good things at home that carry their name, for whoever does not know their number.
     pub(crate) fn shown_by_name(&self, person: &Person) -> i32 {
         let lot = self.home_of(person.household).and_then(|lot| self.lot(lot));
         let objects = lot.into_iter().flat_map(|lot| lot.objects.values());
@@ -160,7 +189,8 @@ impl World {
         let wish = person.wish.is_some_and(|wished| match wished.what {
             Wish::Skill(s, _) => s == skill,
             Wish::Post(line, _) => line.skill() == Some(skill),
-            Wish::Show | Wish::Hung => skill == Skill::Painting,
+            Wish::Show | Wish::Hung => skill == self.craft(person),
+            Wish::Audience => skill == Skill::Music,
             Wish::Table | Wish::Guests => skill == Skill::Cooking && person.skill(skill) < 60,
             Wish::Room | Wish::Friend(_) => false,
         });
@@ -229,10 +259,15 @@ impl World {
         let mut all: Vec<(Wish, i32)> = Vec::new();
         let is = |one: Trait, weight: i32| if person.is(one) { weight } else { 0 };
         for skill in Skill::ALL {
-            let weight = 1 + match skill {
-                Skill::Cooking => is(Trait::Gourmand, 4),
-                Skill::Painting => is(Trait::Creative, 5),
-                Skill::Learning => is(Trait::Bookish, 5),
+            // What needs a thing of its own is wished for where there is one, or by who is made for it.
+            let means = i32::from(self.has_means(person, skill));
+            let weight = match skill {
+                Skill::Cooking => 1 + is(Trait::Gourmand, 4),
+                Skill::Painting => 1 + is(Trait::Creative, 5),
+                Skill::Learning => 1 + is(Trait::Bookish, 5),
+                Skill::Music => means * 2 + is(Trait::Sociable, 1) + is(Trait::Creative, 1),
+                Skill::Woodwork => means * 2 + is(Trait::Restless, 3),
+                Skill::Gardening => means + is(Trait::EarlyRiser, 1),
             };
             let to = (person.skill(skill) + 35).min(90);
             if person.skill(skill) < 70 {
@@ -254,6 +289,16 @@ impl World {
                 all.push((Wish::Post(line, 1), is(one, 3)));
             }
         }
+        for (line, skill) in [
+            (Line::Joinery, Skill::Woodwork),
+            (Line::Concerts, Skill::Music),
+            (Line::Nursery, Skill::Gardening),
+        ] {
+            // Nobody dreams of a trade they have not tried.
+            if person.skill(skill) >= ENTRY && person.job.as_ref().is_none_or(|j| j.line != line) {
+                all.push((Wish::Post(line, 1), person.skill(skill) / 15));
+            }
+        }
         let others: Vec<PersonId> = (self.members(person.household))
             .filter(|(other, _)| *other != id)
             .map(|(other, _)| other)
@@ -271,14 +316,15 @@ impl World {
                 }
             }
         }
-        let home = self.home_of(person.household).and_then(|lot| self.lot(lot));
-        let easel = home.is_some_and(|lot| {
-            let mut all = lot.furniture(self.catalogue());
-            all.any(|(_, _, kind)| kind.offers.iter().any(|offer| offer.keeps))
-        });
-        if easel && self.shown(id, person) < PICTURES {
-            let weight = is(Trait::Creative, 5) + person.skill(Skill::Painting) / 25;
+        let craft = self.craft(person);
+        let makes = self.has_means(person, craft);
+        if makes && self.shown(id, person) < PICTURES {
+            let weight = is(Trait::Creative, 5) + person.skill(craft) / 25;
             all.push((Wish::Show, weight));
+        }
+        if self.has_means(person, Skill::Music) && self.state.people.len() > 1 {
+            let weight = is(Trait::Sociable, 2) + person.skill(Skill::Music) / 12;
+            all.push((Wish::Audience, weight));
         }
         // Some wishes need somebody next door.
         let near: Vec<(PersonId, i32)> = (self.state.people.iter())
@@ -295,8 +341,8 @@ impl World {
             if let Some(&(other, _)) = best.max_by_key(|&&(id, liking)| (liking, id)) {
                 all.push((Wish::Friend(other), 2 + is(Trait::Sociable, 3)));
             }
-            if easel && self.hung_elsewhere(id, person.household) < ABROAD {
-                let weight = is(Trait::Creative, 3) + person.skill(Skill::Painting) / 20;
+            if makes && self.hung_elsewhere(id, person.household) < ABROAD {
+                let weight = is(Trait::Creative, 3) + person.skill(craft) / 20;
                 all.push((Wish::Hung, weight));
             }
         }

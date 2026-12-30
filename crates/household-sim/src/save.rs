@@ -7,6 +7,7 @@
 use crate::build::fits;
 use crate::catalogue::{Catalogue, Need, plain};
 use crate::grid::{Spot, TILE};
+use crate::grow::{Crop, LARDER, RIPE, WATERED, WITHERS};
 use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, ThingKind, pairs};
 use crate::person::{DAY, Person, PersonId, Whereabouts};
 use crate::picture::{Album, PictureId, PictureMeta};
@@ -25,7 +26,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes. Older ones are brought up to it, see [`crate::raise`].
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -100,13 +101,16 @@ fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
     }
     match head.version {
         VERSION => serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}")),
-        older @ (1 | 2) => {
+        older @ 1..VERSION => {
             let mut file =
                 serde_json::from_str(text).map_err(|_| "this is no file of this game")?;
-            if older == 1 {
+            if older <= 1 {
                 crate::raise::from_1(&mut file);
             }
-            crate::raise::from_2(&mut file);
+            if older <= 2 {
+                crate::raise::from_2(&mut file);
+            }
+            crate::raise::from_3(&mut file);
             serde_json::from_value(file).map_err(|e| format!("the file is damaged: {e}"))
         }
         0 => Err("the file is of a version that was never written".into()),
@@ -156,6 +160,7 @@ fn sound_household(it: &Household) -> Result<(), String> {
     };
     ensure(it.weeks.iter().all(week), "the household's book")?;
     ensure((0..=100).contains(&it.eager), "what pictures fetch")?;
+    ensure((0..=LARDER).contains(&it.larder), "the larder")?;
     ensure(
         it.pictures.len() <= crate::picture::MOST,
         "too many pictures",
@@ -212,6 +217,12 @@ fn sound_lot(lot: &Lot) -> Result<(), String> {
             .filter_map(|o| o.made.as_ref())
             .all(made),
         "something made at home",
+    )?;
+    let grows =
+        |crop: Crop| (0..=RIPE).contains(&crop.grown) && (WITHERS..=WATERED).contains(&crop.water);
+    ensure(
+        lot.objects.values().filter_map(|o| o.crop).all(grows),
+        "something that grows",
     )?;
     let on_floor = |at: &At| matches!(at, At::Floor(spot) if !lot.has_cell(spot.cell()));
     ensure(!lot.things.values().any(|t| on_floor(&t.at)), "a thing")
@@ -539,6 +550,7 @@ impl World {
             owed: 0,
             since: None,
             fare: Fare::default(),
+            larder: 0,
             eager: 100,
             weeks: [Week::default(); 2],
             pictures: BTreeMap::new(),

@@ -1,7 +1,9 @@
 //! How things get done: which errand of a task comes next, where it can be done, and what it leaves
 //! behind. An errand is chosen only when the one before it is over, from how the home is then.
 
-use crate::catalogue::{Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Whence};
+use crate::catalogue::{
+    Key, Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Stands, Whence,
+};
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
 use crate::person::{DAY, Deed, HOUR, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
@@ -42,6 +44,8 @@ pub(crate) enum Seats {
     AtTable,
     /// Whence where one sees an object.
     Facing(ObjectId),
+    /// In the same room as a spot and not far from it.
+    Within(Spot),
 }
 
 impl World {
@@ -150,6 +154,11 @@ impl World {
                     Seats::Any => true,
                     Seats::AtTable => self.slot_before(home, id, place).is_some(),
                     Seats::Facing(shown) => self.is_facing(home, id, place, shown),
+                    Seats::Within(spot) => {
+                        let plan = self.plan(home);
+                        object.middle(kind).distance(spot) < 6500
+                            && plan.room_at(object.cell.tile()) == plan.room(spot)
+                    }
                 };
                 if !fits {
                     continue;
@@ -356,6 +365,12 @@ impl World {
                     steps: (4 * ROUND, 7 * ROUND),
                 })
             }
+            Activity::Listen { to } => {
+                if task.stage > 0 {
+                    return Next::Done;
+                }
+                self.next_listen(person, home, to)
+            }
             Activity::Work => {
                 if task.stage > 0 {
                     return Next::Done;
@@ -510,6 +525,12 @@ impl World {
         let Some((kind, offer)) = self.offer(home, Some((object, index))) else {
             return Next::Fail(Setback::Gone);
         };
+        if let (Some(work), 0) = (offer.tends, task.stage) {
+            let it = self.lot(home).and_then(|lot| lot.objects.get(&object));
+            if !it.is_some_and(|it| it.wants(kind, work)) {
+                return Next::Fail(Setback::NoUse);
+            }
+        }
         let errand = |at, movement, offer: &Offer| Errand {
             at,
             offer: Some((object, index)),
@@ -830,6 +851,7 @@ impl World {
                 person.needs.add(Need::Food, 210 * crate::person::PER_STEP);
                 false
             }
+            Activity::Listen { to } => self.has_heard(person, home, to, done),
             _ => false,
         }
     }
@@ -1036,6 +1058,16 @@ impl World {
                 if let Some(earns) = offer.earns {
                     self.finish_piece(id, person, home, &offer, earns);
                 }
+                if let Some(work) = offer.tends {
+                    self.tend(id, person, home, object, work);
+                }
+                if let Some(with) = self.joins(home, object, &offer) {
+                    self.part_as_players(id, person, with);
+                }
+                if offer.heard {
+                    let skill = offer.skill.map_or(50, |skill| person.skill(skill));
+                    self.applaud(id, person, home, skill);
+                }
                 // Enough of that for now.
                 if offer
                     .gives
@@ -1056,7 +1088,8 @@ impl World {
                     self.eaters(person, home).max(1),
                     self.to_feed(person.household, home),
                 );
-                let price = (own + guests * GUEST_SHARE) * fare.portion();
+                let (price, fresh) =
+                    self.take_larder(person.household, own + guests * GUEST_SHARE, fare);
                 self.buy_food(person.household, price);
                 let portions = own + guests;
                 let skill = person.skill(Skill::Cooking);
@@ -1069,6 +1102,7 @@ impl World {
                     + hob.unwrap_or(100) / 10
                     + i32::from(task.tally.0)
                     + fare.better()
+                    + fresh
                     + luck;
                 let kind = ThingKind::Meal {
                     portions: portions as u8,
@@ -1289,7 +1323,7 @@ impl World {
         best.map(|(_, at)| at)
     }
 
-    /// A finished picture is hung on the nearest wall with room for it, or sold.
+    /// Something finished stays at home, in the nearest place with room for it, or is sold.
     fn finish_piece(
         &mut self,
         id: PersonId,
@@ -1303,14 +1337,15 @@ impl World {
         let luck = self.state.chance.between(-9, 9);
         let quality = (12 + skill * 7 / 10 + person.mood() / 5 + luck).clamp(5, 100);
         let price = low + (high - low) * quality / 100;
-        if offer.keeps {
+        if let Some(kind) = &offer.makes {
             let made = Made {
                 by: id,
                 name: person.name.clone(),
                 quality: quality as i16,
             };
-            if self.hang(home, person.spot, made, price) {
-                self.tell(Event::Hung(id));
+            if self.set_up(home, person.spot, kind, made, price) {
+                let kind = kind.clone();
+                self.tell(Event::Kept { person: id, kind });
                 return;
             }
         }
@@ -1318,14 +1353,18 @@ impl World {
         self.earn(person.household, amount, true);
         self.sell_made(person.household);
         person.feel(Moment::Sold, None, step);
-        self.tell(Event::Sold { person: id, amount });
+        self.tell(Event::Sold {
+            person: id,
+            amount,
+            skill: offer.skill,
+        });
     }
 
-    /// Hangs something made at home on the free wall nearest to a spot, in the same room if it
-    /// can be.
-    fn hang(&mut self, home: LotId, near: Spot, made: Made, worth: i32) -> bool {
+    /// Puts something made at home where there is room for it nearest to a spot, in the same room
+    /// if it can be.
+    fn set_up(&mut self, home: LotId, near: Spot, kind: &Key, made: Made, worth: i32) -> bool {
         let catalogue = self.catalogue().clone();
-        let (Some(kind), Some(lot)) = (catalogue.made(), self.lot(home)) else {
+        let (Some(kind), Some(lot)) = (catalogue.kind_of(kind), self.lot(home)) else {
             return false;
         };
         // One of the player's own pictures may have been the model.
@@ -1340,17 +1379,22 @@ impl World {
             picture: None,
             made: Some(made),
             loan: None,
+            crop: None,
         };
-        let Some((cell, turn)) = self.wall_for(home, near, &object) else {
+        let Some((cell, turn)) = self.place_for(home, near, &object) else {
             return false;
         };
         (object.cell, object.turn) = (cell, turn);
-        object.picture = self.state.chance.pick(&theirs).copied();
+        // Only what hangs on a wall can be a picture of something.
+        if kind.shape.stands == Stands::Wall {
+            object.picture = self.state.chance.pick(&theirs).copied();
+        }
         let number = ObjectId(self.number());
         if let Some(lot) = self.state.lots.get_mut(&home) {
             lot.objects.insert(number, object);
         }
         self.survey_again(home);
+        self.disturb(home, None);
         true
     }
 
@@ -1382,6 +1426,9 @@ impl World {
             Skill::Painting => person.is(Trait::Creative),
             Skill::Cooking => person.is(Trait::Gourmand),
             Skill::Learning => person.is(Trait::Bookish),
+            Skill::Music => person.is(Trait::Sociable),
+            Skill::Woodwork => person.is(Trait::Restless),
+            Skill::Gardening => person.is(Trait::EarlyRiser),
         };
         let spirits = (60 + person.mood() * 2 / 3).clamp(60, 120);
         let practice = person.skills.entry(skill).or_default();

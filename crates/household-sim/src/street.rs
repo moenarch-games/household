@@ -170,6 +170,7 @@ impl World {
         );
         !own && !offer.asleep
             && offer.earns.is_none()
+            && offer.tends.is_none()
             && !(offer.private && offer.service == Some(Service::Wash))
     }
 

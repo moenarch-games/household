@@ -3,7 +3,7 @@
 // takes the home's file in again, opens every panel and looks in next door. Saves pictures of it into OUT.
 //
 //   scripts/build-web.sh && node scripts/check-web.mjs OUT [--url URL] [--renderer webgl2|webgpu]
-//     [--kit none]   (the page at URL has no kit yet, though one is pinned here)
+//     [--kit none]   (the page at URL has no models)
 //
 // Needs Playwright: `npm install --no-save playwright`, or its path in PLAYWRIGHT. Chromium draws
 // with its software renderer: this shows that the page loads, draws and plays, not how fast.
@@ -36,8 +36,7 @@ if (!url) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${server.address().port}/`;
 }
-const pin = await readFile(path.join(import.meta.dirname, "../assets/household-kit.pin.json"), "utf8");
-const kit = option("--kit") !== "none" && Boolean(JSON.parse(pin).tarUrl);
+const kit = option("--kit") !== "none";
 const renderer = option("--renderer") ?? "webgl2";
 if (renderer) url += `?renderer=${renderer}`;
 

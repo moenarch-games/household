@@ -181,6 +181,10 @@ pub enum Moment {
     Valued,
     /// They are close to somebody in another home.
     FriendNearby,
+    /// Somebody sat down to hear them play.
+    Heard,
+    /// They brought in what they had grown.
+    Harvested,
 }
 
 impl Moment {
@@ -222,6 +226,8 @@ impl Moment {
             Self::Overrun => (-4, 8),
             Self::Valued => (6, 24),
             Self::FriendNearby => (4, 25),
+            Self::Heard => (7, 12),
+            Self::Harvested => (6, 14),
         }
     }
 }
@@ -339,6 +345,12 @@ pub enum Deed {
     LentSomething,
     /// Asked money of them for something they made.
     WantedMoney,
+    /// Made music it was good to listen to.
+    PlayedWell,
+    /// Practised where they had to hear it.
+    PlayedBadly,
+    /// Danced, played music or a game with them.
+    PlayedTogether,
 }
 
 impl Deed {
@@ -354,6 +366,8 @@ impl Deed {
                 | Self::CameOver
                 | Self::GaveSomething
                 | Self::LentSomething
+                | Self::PlayedWell
+                | Self::PlayedTogether
         )
     }
 }

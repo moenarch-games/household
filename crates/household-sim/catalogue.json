@@ -8,13 +8,18 @@
     {"key": "ochre", "name": "Ochre", "price": 4, "colour": [221, 178, 104]},
     {"key": "dusk", "name": "Dusk blue", "price": 4, "colour": [122, 145, 168]},
     {"key": "plum", "name": "Plum", "price": 5, "colour": [138, 96, 112]},
+    {"key": "pine", "name": "Pine green", "price": 5, "colour": [92, 118, 104]},
+    {"key": "brick", "name": "Brick", "price": 5, "colour": [176, 98, 78]},
     {"key": "tile-white", "name": "White tiles", "price": 7, "colour": [232, 236, 234]},
     {"key": "render", "name": "Outside render", "price": 3, "colour": [226, 204, 170]}
   ],
   "floors": [
     {"key": "oak", "name": "Oak boards", "price": 12, "colour": [178, 132, 86], "model": "floor.boards"},
     {"key": "walnut", "name": "Walnut boards", "price": 16, "colour": [112, 77, 53], "model": "floor.boards"},
-    {"key": "tile-cream", "name": "Cream tiles", "price": 14, "colour": [222, 212, 192], "model": "floor.tiles"},
+    {"key": "ash", "name": "Pale ash boards", "price": 14, "colour": [214, 188, 150], "model": "floor.boards"},
+    {"key": "tile-slate", "name": "Slate tiles", "price": 16, "colour": [98, 104, 112], "model": "floor.tiles"},
+    {"key": "carpet-moss", "name": "Moss carpet", "price": 11, "colour": [118, 132, 98], "model": "floor.carpet"},
+    {"key": "tile-cream","name": "Cream tiles", "price": 14, "colour": [222, 212, 192], "model": "floor.tiles"},
     {"key": "tile-teal", "name": "Teal tiles", "price": 16, "colour": [92, 142, 140], "model": "floor.tiles"},
     {"key": "carpet", "name": "Wool carpet", "price": 11, "colour": [168, 152, 138], "model": "floor.carpet"},
     {"key": "paving", "name": "Paving", "price": 8, "colour": [168, 160, 148], "model": "floor.paving"}
@@ -70,9 +75,54 @@
     {"key": "television", "name": "Television", "blurb": "Best from a seat that looks at it.", "group": "Living", "price": 390, "offers": [
       {"verb": "Watch something", "service": "show", "doing": "watching television", "from": "facing", "movement": "sit-watch", "minutes": [30, 120], "until": "fun", "quality": 85, "noise": true, "gives": {"fun": 38, "ease": 25, "company": 12}}
     ]},
-    {"key": "easel", "name": "Easel", "blurb": "Pictures to sell or to hang up here; better ones with practice.", "group": "Living", "price": 210, "charm": 1, "offers": [
+    {"key": "easel", "name": "Easel", "blurb": "Pictures to sell or to hang up here; better ones with practice.", "group": "Pastimes", "price": 210, "charm": 1, "offers": [
       {"verb": "Paint a picture to sell", "doing": "painting", "movement": "paint", "minutes": [80, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 90], "gives": {"fun": 36, "ease": -5}},
-      {"verb": "Paint a picture to hang up", "doing": "painting for the home", "movement": "paint", "minutes": [80, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 90], "keeps": true, "gives": {"fun": 36, "ease": -5}}
+      {"verb": "Paint a picture to hang up", "doing": "painting for the home", "movement": "paint", "minutes": [80, 150], "quality": 85, "skill": "painting", "prop": "brush", "earns": [6, 90], "makes": "painting", "gives": {"fun": 36, "ease": -5}}
+    ]},
+    {"key": "piano", "name": "Upright piano", "blurb": "Whoever is in the room hears it, and stays to listen if it is any good.", "group": "Pastimes", "price": 640, "charm": 3, "offers": [
+      {"verb": "Play the piano", "doing": "playing the piano", "movement": "play-keys", "minutes": [25, 70], "until": "fun", "quality": 90, "noise": true, "heard": true, "skill": "music", "gives": {"fun": 34, "ease": 6}, "together": {"fun": 14, "company": 40}}
+    ]},
+    {"key": "guitar", "name": "Guitar", "blurb": "Taken to any seat. Two who play in one room play together.", "group": "Pastimes", "price": 130, "charm": 1, "offers": [
+      {"verb": "Play the guitar", "doing": "playing the guitar", "from": "seat", "movement": "strum", "minutes": [20, 60], "until": "fun", "quality": 78, "noise": true, "heard": true, "skill": "music", "prop": "guitar", "gives": {"fun": 33}, "together": {"fun": 14, "company": 40}}
+    ]},
+    {"key": "game-table", "name": "Table for a board game", "blurb": "Dull alone. Whoever sees somebody sitting there may join in.", "group": "Pastimes", "price": 150, "offers": [
+      {"verb": "Play a game", "doing": "at a board game", "movement": "sit-game", "minutes": [25, 60], "quality": 75, "gives": {"fun": 18, "ease": 12}, "together": {"fun": 34, "company": 60}}
+    ]},
+    {"key": "record-player", "name": "Record player", "blurb": "Needs a little floor before it. Better with somebody.", "group": "Pastimes", "price": 170, "charm": 1, "offers": [
+      {"verb": "Dance to a record", "doing": "dancing", "movement": "dance", "minutes": [15, 40], "until": "fun", "quality": 82, "noise": true, "gives": {"fun": 46, "ease": -14, "wash": -8}, "together": {"fun": 16, "company": 55}}
+    ]},
+    {"key": "mat", "name": "Exercise mat", "blurb": "For a stretch in the morning. Can be walked over.", "group": "Pastimes", "price": 40, "offers": [
+      {"verb": "Stretch", "doing": "stretching", "movement": "stretch", "minutes": [15, 35], "quality": 75, "gives": {"fun": 22, "ease": 26, "wash": -8}}
+    ]},
+    {"key": "workbench", "name": "Workbench", "blurb": "Stools and shelves for the home or to sell; better ones with practice.", "group": "Pastimes", "price": 260, "offers": [
+      {"verb": "Build something to sell", "doing": "at the workbench", "movement": "saw", "minutes": [80, 150], "quality": 82, "noise": true, "skill": "woodwork", "prop": "saw", "earns": [8, 96], "gives": {"fun": 34, "ease": -8, "wash": -6}},
+      {"verb": "Build a stool to keep", "doing": "building a stool", "movement": "saw", "minutes": [80, 150], "quality": 82, "noise": true, "skill": "woodwork", "prop": "saw", "earns": [8, 96], "makes": "stool.made", "gives": {"fun": 34, "ease": -8, "wash": -6}},
+      {"verb": "Build a shelf to keep", "doing": "building a shelf", "movement": "saw", "minutes": [80, 150], "quality": 82, "noise": true, "skill": "woodwork", "prop": "saw", "earns": [8, 96], "makes": "shelf.made", "gives": {"fun": 34, "ease": -8, "wash": -6}}
+    ]},
+    {"key": "desk", "name": "Writing desk", "blurb": "Whoever has read a lot can write for the paper, and is paid for it.", "group": "Pastimes", "price": 230, "charm": 1, "offers": [
+      {"verb": "Write something for the paper", "doing": "writing for the paper", "movement": "write", "minutes": [70, 140], "quality": 78, "skill": "learning", "earns": [4, 72], "gives": {"fun": 26, "ease": -4}}
+    ]},
+    {"key": "stool.made", "name": "Stool", "blurb": "Built in this house.", "group": "Your own", "price": 0, "made": true, "offers": [
+      {"verb": "Sit down", "service": "seat", "doing": "sitting down for a while", "movement": "sit", "minutes": [10, 40], "until": "ease", "quality": 70, "gives": {"ease": 70}}
+    ]},
+    {"key": "shelf.made", "name": "Wall shelf", "blurb": "Built in this house.", "group": "Your own", "price": 0, "charm": 1, "made": true},
+    {"key": "bath", "name": "Bath", "blurb": "Slower than a shower, and much nicer. Wants a room with a door.", "group": "Bathroom", "price": 560, "charm": 1, "offers": [
+      {"verb": "Take a bath", "service": "wash", "doing": "in the bath", "movement": "bathe", "minutes": [25, 45], "until": "wash", "private": true, "gives": {"wash": 210, "ease": 110, "fun": 16}}
+    ]},
+    {"key": "stove.tiled", "name": "Tiled stove", "blurb": "Burns by itself in the evening. Best from a seat that looks at it.", "group": "Living", "price": 380, "charm": 4, "offers": [
+      {"verb": "Sit by the fire", "doing": "sitting by the fire", "from": "facing", "movement": "sit-watch", "minutes": [15, 60], "until": "ease", "quality": 92, "gives": {"ease": 95, "fun": 12, "company": 8}}
+    ]},
+    {"key": "vegetable-bed", "name": "Vegetable bed", "blurb": "Sown, watered and picked in about four days. Goes into what is cooked. Has to be outside.", "group": "Garden", "price": 90, "charm": 1, "grows": {"days": 4, "portions": 7}, "offers": [
+      {"verb": "Sow vegetables", "doing": "sowing vegetables", "movement": "dig", "minutes": [15, 30], "skill": "gardening", "prop": "hoe", "tends": "sow", "gives": {"fun": 20, "ease": -8, "wash": -12}},
+      {"verb": "Water and weed", "doing": "looking after the vegetables", "movement": "water", "minutes": [8, 16], "skill": "gardening", "prop": "can", "tends": "water", "gives": {"fun": 24, "ease": -4}},
+      {"verb": "Harvest it", "doing": "picking vegetables", "movement": "reach", "minutes": [10, 20], "skill": "gardening", "tends": "harvest", "gives": {"fun": 40}}
+    ]},
+    {"key": "apple-tree", "name": "Apple tree", "blurb": "Bears about once a week if it is watered. Has to be outside.", "group": "Garden", "price": 180, "charm": 3, "grows": {"days": 6, "portions": 9, "lasts": true}, "offers": [
+      {"verb": "Water it", "doing": "watering the apple tree", "movement": "water", "minutes": [6, 12], "skill": "gardening", "prop": "can", "tends": "water", "gives": {"fun": 20}},
+      {"verb": "Pick the apples", "doing": "picking apples", "movement": "reach", "minutes": [10, 20], "skill": "gardening", "tends": "harvest", "gives": {"fun": 40}}
+    ]},
+    {"key": "bench.garden", "name": "Garden bench", "blurb": "For two, in the sun.", "group": "Garden", "price": 110, "charm": 1, "offers": [
+      {"verb": "Sit down", "service": "seat", "doing": "sitting on the bench", "movement": "sit", "minutes": [10, 40], "until": "ease", "quality": 80, "gives": {"ease": 80, "fun": 6}}
     ]},
     {"key": "plant", "name": "Rubber plant", "blurb": "Asks for little and looks well.", "group": "Living", "price": 45, "charm": 3, "offers": [
       {"verb": "Water it", "doing": "watering the plant", "movement": "water", "minutes": [4, 6], "quality": 40, "prop": "can", "gives": {"fun": 30}}

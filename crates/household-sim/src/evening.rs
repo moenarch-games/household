@@ -2,8 +2,9 @@
 //! asked, and what it did bring once they have gone.
 //!
 //! Whoever was well looked after gives something back in what they are good at: a word where they
-//! work, something somebody there wants to learn from them, or else their share of what was on the table. So it depends on who
-//! lives next door, and on who is at home that evening, whom it is worth asking.
+//! work, something somebody there wants to learn from them, or else a part of what was on the
+//! table. So it depends on who lives next door, and on who is at home that evening, whom it is
+//! worth asking.
 
 use crate::catalogue::{Service, Skill};
 use crate::home::{HouseholdId, LotId};
@@ -22,7 +23,7 @@ pub enum Thanks {
     Word { of: PersonId, line: Line, by: i16 },
     /// They show somebody something over the table.
     Lesson { to: PersonId, skill: Skill },
-    /// They bring along what they and the others will drink and nibble.
+    /// They bring along a part of what they will eat and drink.
     Share { worth: i32 },
 }
 
@@ -140,7 +141,7 @@ impl World {
             return Thanks::Lesson { to, skill };
         }
         Thanks::Share {
-            worth: GUEST_SHARE * self.fare(host).portion(),
+            worth: GUEST_SHARE * self.fare(host).portion() / 2,
         }
     }
 
@@ -173,7 +174,7 @@ impl World {
         home.held.as_mut()
     }
 
-    /// Somebody who was asked for the evening goes home. Says whether they gave something back.
+    /// Somebody who was asked for the evening goes home, and gives something back if it was good.
     pub(crate) fn end_evening(
         &mut self,
         id: PersonId,
@@ -181,7 +182,7 @@ impl World {
         host: HouseholdId,
         there: &[PersonId],
         went: i32,
-    ) -> bool {
+    ) {
         let thanks = (went >= THANKS && !there.is_empty()).then(|| {
             let thanks = self.thanks(id, guest, there, host);
             self.thank(id, guest, host, thanks);
@@ -198,7 +199,6 @@ impl World {
         if !more {
             self.tell(Event::EveningOver { host });
         }
-        thanks.is_some()
     }
 
     fn thank(&mut self, id: PersonId, guest: &mut Person, host: HouseholdId, thanks: Thanks) {

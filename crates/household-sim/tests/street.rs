@@ -275,8 +275,7 @@ fn whoever_is_asked_comes_and_eats_with_them() {
         held.food > 0 && held.quality > 0 && held.sat.len() == 1,
         "{held:?}"
     );
-    let owes = if held.sat[0].thanks.is_some() { 1 } else { 2 };
-    assert!(it.world.owes(it.workshop, it.home) >= owes);
+    assert!(it.world.owes(it.workshop, it.home) >= 2);
 }
 
 #[test]
@@ -491,8 +490,8 @@ fn a_guest_gives_back_what_they_are_good_at() {
     let knows =
         (it.world.members(it.home)).map(|(_, p)| p.skills.get(&skill).map_or(0, |s| s.level));
     assert!(knows.zip(knew).any(|(now, before)| now > before + 50));
-    // The dinner is owed for the less.
-    assert!(it.world.owes(it.workshop, it.home) <= 2);
+    // The dinner is owed for all the same.
+    assert!(it.world.owes(it.workshop, it.home) >= 2);
 }
 
 #[test]

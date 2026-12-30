@@ -154,7 +154,14 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
 fn ask_over(sim: &World, by: PersonId, guest: PersonId) -> Offered {
     let name = sim.person(guest).map_or("somebody", |p| &p.name);
     let note = match sim.would_come(guest, by) {
-        Ok(()) => format!("would come {}", words::moment_of(sim, sim.next_evening())),
+        Ok(()) => {
+            let ours = sim.person(by).map(|p| p.household);
+            let likely = ours.and_then(|ours| sim.likely(ours, guest));
+            likely.map_or("would come".into(), |likely| {
+                let brings = words::thanks(sim, likely.thanks, false);
+                format!("${} more; {brings}", likely.costs)
+            })
+        }
         Err(because) => because.to_string(),
     };
     let ask = Command::Ask { by, guest };

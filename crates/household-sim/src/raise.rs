@@ -38,6 +38,16 @@ pub(crate) fn from_2(file: &mut Value) {
     }
 }
 
+/// From version 3, where nobody kept count of what an evening with guests had cost and brought.
+pub(crate) fn from_3(file: &mut Value) {
+    let held = |home: &mut Value| add(home, json!({"held": null}));
+    if let Some(state) = file.get_mut("state") {
+        each(state.get_mut("households"), held);
+    } else {
+        file.get_mut("household").into_iter().for_each(held);
+    }
+}
+
 fn owned(lot: &mut Value) {
     each(lot.get_mut("objects"), |object| {
         add(object, json!({"loan": null}));

@@ -10,6 +10,7 @@ pub mod catalogue;
 pub mod chance;
 mod choose;
 mod errand;
+pub mod evening;
 mod furnish;
 pub mod generate;
 pub mod grid;

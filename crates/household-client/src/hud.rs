@@ -986,7 +986,11 @@ impl Hud {
             .filter(|(_, _, object)| object.loan.is_some_and(|loan| loan.from == shown.home))
             .take(4)
             .collect();
-        let lines = home.offers.len() + coming.len() + going.len() + lent.len();
+        let evening = home.held.as_ref();
+        let evening = evening.map_or(Vec::new(), |held| words::evening(sim, held));
+        // What tonight will cost, and what the last evening came to.
+        let more = usize::from(!coming.is_empty()) + evening.len().div_ceil(2);
+        let lines = home.offers.len() + coming.len() + going.len() + lent.len() + more;
         let others: Vec<_> = shown.others.iter().take(5).collect();
         const EACH: f32 = 84.0;
         let wide = 520.0_f32.min(size.x - 20.0);
@@ -1034,9 +1038,44 @@ impl Hud {
         }
         for (id, asked) in &coming {
             let name = sim.person(*id).map_or("", |p| &p.name);
-            let words = format!("{name} comes {}", words::moment_of(sim, asked.at));
+            let mut words = format!("{name} comes {}", words::moment_of(sim, asked.at));
+            if let Some(likely) = sim.likely(shown.home, *id) {
+                let brings = words::thanks(sim, likely.thanks, false);
+                words = format!("{words}, and {brings}");
+            }
             small(self, &words, y, 0.0, moss());
             y += 25.0;
+        }
+        if let Some(likely) = coming
+            .first()
+            .and_then(|(id, _)| sim.likely(shown.home, *id))
+        {
+            let words = format!(
+                "Dinner for them will be {}, for ${} more with {} food",
+                words::dinner(likely.quality),
+                likely.costs * coming.len() as i32,
+                words::fare(sim.fare(shown.home)).to_lowercase()
+            );
+            small(self, &words, y, 0.0, ink(0.8));
+            y += 25.0;
+        }
+        if let Some(held) = &home.held {
+            let ago = sim.day().saturating_sub(u64::from(held.day));
+            let when = match ago {
+                0 => "Tonight".to_owned(),
+                1 => "Last night".into(),
+                days => format!("{days} days ago"),
+            };
+            for (i, some) in evening.chunks(2).enumerate() {
+                let some = some.join("; ");
+                let words = if i == 0 {
+                    format!("{when}: {some}")
+                } else {
+                    some
+                };
+                small(self, &words, y, 0.0, ink(0.8));
+                y += 25.0;
+            }
         }
         for (id, asked) in &going {
             let name = sim.person(*id).map_or("", |p| &p.name);

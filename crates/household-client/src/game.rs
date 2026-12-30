@@ -465,12 +465,7 @@ impl Game {
                 (words, is_ours(guest), "")
             }
             Event::WentHome { guest, host, went } if is_ours(guest) || host == ours => {
-                let how = match went {
-                    4.. => "after a very good time",
-                    1..4 => "content",
-                    -1..1 => "neither glad nor sorry",
-                    _ => "disappointed",
-                };
+                let how = words::went(went);
                 let from = if host == ours {
                     "you".into()
                 } else {
@@ -490,6 +485,11 @@ impl Game {
                 let when = words::moment_of(sim, at);
                 let words = format!("{} has asked {} over: {when}", name(by), name(guest));
                 (words, false, "ui.order")
+            }
+            Event::EveningOver { host } if host == ours => {
+                let held = sim.state.households.get(&host)?.held.as_ref()?;
+                let words = format!("The evening: {}", words::evening(sim, held).join("; "));
+                (words, false, "")
             }
             Event::DidNotCome { guest, host } if is_ours(guest) || host == ours => {
                 (format!("{} did not come after all", name(guest)), true, "")
@@ -948,7 +948,13 @@ impl Game {
             }
             Press::AskOver(household) => {
                 let all = choices::over(&self.sim, self.selected, self.household(), household);
-                let title = format!("Ask over from {}", words::household(&self.sim, household));
+                let mut title = format!("Ask over from {}", words::household(&self.sim, household));
+                let ours = self.household();
+                let guest = self.sim.members(household).map(|(id, _)| id).next();
+                if let Some(likely) = guest.and_then(|guest| self.sim.likely(ours, guest)) {
+                    let when = words::moment_of(&self.sim, self.sim.next_evening());
+                    title = format!("{when}, dinner {}", words::dinner(likely.quality));
+                }
                 let at = self.pointer.unwrap_or(self.frame / 2.0);
                 self.open(at, title, all);
             }
@@ -1438,6 +1444,7 @@ impl Game {
             "at": lot.map(|lot| lot.name.clone()),
             "guests": self.sim.guests(self.lot).map(|(_, p)| p.name.clone()).collect::<Vec<_>>(),
             "neighbours": self.neighbours(),
+            "evening": home.and_then(|h| h.held.as_ref()).map(|held| words::evening(&self.sim, held)),
             "says": self.said.as_ref().map(|(_, said)| format!("{said:?}")),
             "walls": lot.map(|l| l.walls.len()),
             "selected": self.selected.map(|id| id.0),

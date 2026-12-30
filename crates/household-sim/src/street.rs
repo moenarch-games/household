@@ -6,6 +6,7 @@
 //! nothing here cares whether a player looks after them.
 
 use crate::catalogue::{Need, Offer, Service};
+use crate::evening::THANKS;
 use crate::home::{HouseholdId, LotId, ThingId, ThingKind};
 use crate::person::{
     DAY, Deed, HELPS, HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait, Whereabouts,
@@ -374,10 +375,17 @@ impl World {
             ..=-2 => person.feel(Moment::PoorVisit, Some(visit.with), now),
             _ => {}
         }
+        let there: Vec<PersonId> = (self.members(visit.host))
+            .filter(|(_, host)| host.lot() == lot)
+            .map(|(id, _)| id)
+            .collect();
+        // Whoever has given something back does not owe the dinner any more.
+        let quits = visit.asked && self.end_evening(id, person, visit.host, &there, went);
+        let dinner = i32::from(fed >= 2) + i32::from(fed >= 3);
         self.favour(
             person.household,
             visit.host,
-            1 + i32::from(fed >= 2) + i32::from(fed >= 3),
+            1 + if quits { 0 } else { dinner },
         );
         for (other, host) in self.state.people.iter_mut() {
             if host.household != visit.host || host.lot() != lot {
@@ -385,6 +393,8 @@ impl World {
             }
             if !visit.asked && host.is(Trait::Reserved) {
                 host.feel(Moment::Overrun, Some(id), now);
+            } else if visit.asked && went >= THANKS {
+                host.feel(Moment::GoodEvening, Some(id), now);
             } else if went >= 0 {
                 host.feel(Moment::HadGuests, Some(id), now);
             }

@@ -2,6 +2,7 @@
 //! behind. An errand is chosen only when the one before it is over, from how the home is then.
 
 use crate::catalogue::{Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Whence};
+use crate::evening::LUCK;
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
 use crate::person::{DAY, Deed, HOUR, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
@@ -1057,19 +1058,19 @@ impl World {
                     self.to_feed(person.household, home),
                 );
                 let price = (own + guests * GUEST_SHARE) * fare.portion();
+                let extra = guests * GUEST_SHARE * fare.portion();
                 self.buy_food(person.household, price);
                 let portions = own + guests;
                 let skill = person.skill(Skill::Cooking);
                 let hob = errand
                     .offer
                     .and_then(|offer| Some(self.offer(home, Some(offer))?.1.quality));
-                let luck = self.state.chance.between(-12, 12);
-                let quality = 26
-                    + skill * 6 / 10
-                    + hob.unwrap_or(100) / 10
-                    + i32::from(task.tally.0)
-                    + fare.better()
-                    + luck;
+                let luck = self.state.chance.between(-LUCK, LUCK);
+                let quality =
+                    Self::dinner(skill, hob.unwrap_or(100), fare) + i32::from(task.tally.0) + luck;
+                if guests > 0 && self.has_evening(person.household, home) {
+                    self.cooked_for(person.household, extra, quality.clamp(5, 100));
+                }
                 let kind = ThingKind::Meal {
                     portions: portions as u8,
                     quality: quality.clamp(5, 100) as i16,
@@ -1354,7 +1355,7 @@ impl World {
         true
     }
 
-    fn buy_food(&mut self, household: HouseholdId, price: i32) {
+    pub(crate) fn buy_food(&mut self, household: HouseholdId, price: i32) {
         let day = self.day() as u32;
         let Some(home) = self.state.households.get_mut(&household) else {
             return;
@@ -1378,6 +1379,23 @@ impl World {
         skill: Skill,
         minutes: i32,
     ) {
+        self.gain_skill(id, person, skill, minutes, true);
+    }
+
+    /// Somebody is told something over dinner: it is no work, and comes on top of what they did
+    /// that day.
+    pub(crate) fn learn(&mut self, id: PersonId, person: &mut Person, skill: Skill, minutes: i32) {
+        self.gain_skill(id, person, skill, minutes, false);
+    }
+
+    fn gain_skill(
+        &mut self,
+        id: PersonId,
+        person: &mut Person,
+        skill: Skill,
+        minutes: i32,
+        counts: bool,
+    ) {
         let gift = match skill {
             Skill::Painting => person.is(Trait::Creative),
             Skill::Cooking => person.is(Trait::Gourmand),
@@ -1394,12 +1412,14 @@ impl World {
             practice.minutes = 0;
         }
         // After that one goes on for the pleasure of it.
-        let gain = if practice.is_tired(today) {
+        let gain = if practice.is_tired(today) && counts {
             gain / 4
         } else {
             gain
         };
-        practice.minutes = practice.minutes.saturating_add(minutes as u16);
+        if counts {
+            practice.minutes = practice.minutes.saturating_add(minutes as u16);
+        }
         practice.level = (before + gain).min(10_000) as i16;
         practice.last = today;
         let level = i32::from(practice.level) / 100;

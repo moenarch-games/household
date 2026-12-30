@@ -5,6 +5,7 @@
 use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill};
 use crate::chance::{Chance, hash};
+use crate::evening::Held;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
 use crate::pass::{Offered, Terms};
@@ -93,6 +94,8 @@ pub struct Household {
     pub shown: BTreeMap<PictureId, PictureMeta>,
     /// What others would let them have, for their player to answer.
     pub offers: Vec<Offered>,
+    /// The last evening they had somebody over.
+    pub held: Option<Held>,
 }
 
 /// Everything there is, in one piece: what is saved, hashed and sent.
@@ -356,6 +359,10 @@ pub enum Event {
     },
     DidNotCome {
         guest: PersonId,
+        host: HouseholdId,
+    },
+    /// The last of those who were asked for the evening has gone: see [`Household::held`].
+    EveningOver {
         host: HouseholdId,
     },
     /// Something made in one home hangs in another now.

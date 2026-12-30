@@ -233,6 +233,24 @@ impl Play {
         }
     }
 
+    /// Whether somebody is the one to cook for guests: the best at it of those at home, and one pot
+    /// is enough. (Until 2026-12-30 everybody who was free cooked a dinner for the same guests.)
+    fn is_cook(&self, id: PersonId) -> bool {
+        let here = |other: &&PersonId| {
+            let person = &self.world.state.people[*other];
+            person.lot() == Some(self.lot) && !self.world.is_asleep(person)
+        };
+        let skill = |other: &&PersonId| {
+            let person = &self.world.state.people[*other];
+            (person.skill(Skill::Cooking), std::cmp::Reverse(**other))
+        };
+        let cooks = |other: &PersonId| {
+            let mut queue = self.world.state.people[other].queue.iter();
+            queue.any(|t| matches!(t.what, Activity::Cook { .. }))
+        };
+        self.ids.iter().filter(here).max_by_key(skill) == Some(&id) && !self.ids.iter().any(cooks)
+    }
+
     fn is_tired(&self, id: PersonId, skill: Skill) -> bool {
         let practice = self.world.state.people[&id].skills.get(&skill);
         practice.is_some_and(|practice| practice.is_tired(self.world.day() as u32))
@@ -352,7 +370,7 @@ impl Play {
                 continue;
             }
             match plan {
-                Plan::Hosts | Plan::Mixes if asked && hour == 17 => {
+                Plan::Hosts | Plan::Mixes if asked && hour == 17 && self.is_cook(id) => {
                     self.tell(id, Activity::Cook { hob: None });
                 }
                 Plan::Visits if (10..20).contains(&hour) && day % 2 == u64::from(id.0 % 2) => {
@@ -427,7 +445,6 @@ struct Mine {
 
 struct Result {
     mine: Mine,
-    homes: Vec<Came>,
     counts: BTreeMap<&'static str, u32>,
     text: String,
 }
@@ -733,12 +750,7 @@ fn play(run: Run) -> Result {
         let known: Vec<String> = known.collect();
         text += &format!("  {} wants {wish:?}; {}\n", person.name, known.join("; "));
     }
-    Result {
-        mine,
-        homes,
-        counts,
-        text,
-    }
+    Result { mine, counts, text }
 }
 
 /// The rank of each run in each good, from 1 for the best; those alike share theirs.

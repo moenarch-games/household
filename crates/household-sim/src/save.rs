@@ -25,7 +25,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes. Older ones are brought up to it, see [`crate::raise`].
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -100,13 +100,16 @@ fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
     }
     match head.version {
         VERSION => serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}")),
-        older @ (1 | 2) => {
+        older @ (1..=3) => {
             let mut file =
                 serde_json::from_str(text).map_err(|_| "this is no file of this game")?;
             if older == 1 {
                 crate::raise::from_1(&mut file);
             }
-            crate::raise::from_2(&mut file);
+            if older <= 2 {
+                crate::raise::from_2(&mut file);
+            }
+            crate::raise::from_3(&mut file);
             serde_json::from_value(file).map_err(|e| format!("the file is damaged: {e}"))
         }
         0 => Err("the file is of a version that was never written".into()),
@@ -174,6 +177,12 @@ fn sound_household(it: &Household) -> Result<(), String> {
             .all(|offer| offer.price >= 0 && purse(offer.price)),
         "an offer",
     )?;
+    let held = it.held.as_ref().is_none_or(|held| {
+        held.sat.len() <= crate::evening::SAT
+            && purse(held.food)
+            && (0..=100).contains(&held.quality)
+    });
+    ensure(held, "the last evening")?;
     for (id, meta) in it.pictures.iter().chain(&it.shown) {
         ensure(*id == meta.id && meta.check().is_ok(), "a picture")?;
     }
@@ -485,6 +494,8 @@ impl World {
         let household = HouseholdId(self.number());
         let mut theirs = home.household;
         theirs.since = (theirs.owed > 0).then_some(day);
+        // Those who sat there live elsewhere.
+        theirs.held = None;
         self.state.households.insert(household, theirs);
         lot.owner = Some(household);
         let lot = self.add_lot(lot);
@@ -546,6 +557,7 @@ impl World {
             favours: BTreeMap::new(),
             shown: BTreeMap::new(),
             offers: Vec::new(),
+            held: None,
         };
         self.state.households.insert(id, household);
         id

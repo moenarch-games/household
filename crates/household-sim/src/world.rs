@@ -77,7 +77,9 @@ pub struct Household {
     /// The day they began to owe.
     pub since: Option<u32>,
     pub fare: Fare,
-    /// How much the street would pay for one more picture, in percent.
+    /// Helpings of what they have grown themselves.
+    pub larder: i32,
+    /// How much the street would pay for one more thing made here, in percent.
     pub eager: i16,
     /// The book of this week and the last.
     pub weeks: [Week; 2],
@@ -230,7 +232,7 @@ pub enum Refusal {
     NobodyThere,
     /// They do not like it well enough.
     NotWanted,
-    /// There is no wall left for it.
+    /// There is no wall or floor left for it.
     NoRoom,
     /// A guest does not do that.
     OnlyHosts,
@@ -260,7 +262,7 @@ impl fmt::Display for Refusal {
             Self::TooMany => "that would be too many",
             Self::NobodyThere => "somebody of one home has to be at the other's",
             Self::NotWanted => "they do not like it well enough",
-            Self::NoRoom => "there is no wall left for it",
+            Self::NoRoom => "there is no room left for it",
             Self::OnlyHosts => "a guest does not do that",
         })
     }
@@ -292,9 +294,12 @@ pub enum Event {
         person: PersonId,
         amount: i32,
     },
+    /// Somebody made something and sold it.
     Sold {
         person: PersonId,
         amount: i32,
+        /// What it took to make it.
+        skill: Option<Skill>,
     },
     Bills {
         household: HouseholdId,
@@ -326,8 +331,22 @@ pub enum Event {
         person: PersonId,
         wish: Wish,
     },
-    /// A picture was finished and hung up at home.
-    Hung(PersonId),
+    /// Something was finished and stays at home.
+    Kept {
+        person: PersonId,
+        kind: Key,
+    },
+    /// Somebody picked what had grown.
+    Harvested {
+        person: PersonId,
+        kind: Key,
+        portions: i32,
+    },
+    /// What grew has died of thirst, or was left hanging for too long.
+    Withered {
+        household: HouseholdId,
+        kind: Key,
+    },
     /// A piece was taken for what the household owes.
     Taken {
         household: HouseholdId,
@@ -365,7 +384,7 @@ pub enum Event {
     EveningOver {
         host: HouseholdId,
     },
-    /// Something made in one home hangs in another now.
+    /// Something made in one home is in another now.
     Handed {
         from: HouseholdId,
         to: HouseholdId,
@@ -728,12 +747,15 @@ impl World {
         let has = |object: ObjectId| lot.object(&self.catalogue, object).ok_or(Refusal::Unknown);
         match *what {
             Activity::Use { object, offer } => {
-                let (_, kind) = has(object)?;
+                let (it, kind) = has(object)?;
                 let offer = kind.offers.get(usize::from(offer));
                 let offer = offer.ok_or(Refusal::Unknown)?;
                 offer.verb.as_ref().ok_or(Refusal::NotPossible)?;
                 if guest && !Self::is_for_guests(offer) {
                     return Err(Refusal::OnlyHosts);
+                }
+                if offer.tends.is_some_and(|work| !it.wants(kind, work)) {
+                    return Err(Refusal::NotPossible);
                 }
             }
             Activity::Cook { hob: object } | Activity::Snack { store: object } => {
@@ -754,6 +776,12 @@ impl World {
                     Manner::Teach => self.may_teach(id, person, with, other)?,
                     Manner::Learn => self.may_teach(with, other, id, person)?,
                     _ => {}
+                }
+            }
+            Activity::Listen { to } => {
+                let other = self.person(to).ok_or(Refusal::Unknown)?;
+                if to == id || other.lot() != Some(home) || self.plays(home, other).is_none() {
+                    return Err(Refusal::NotPossible);
                 }
             }
             Activity::Go { to } => {
@@ -900,6 +928,7 @@ impl World {
         if self.state.step.is_multiple_of(HOUR) {
             self.hour_of_money();
             self.hour_of_street();
+            self.hour_of_growth();
         }
         if self.state.step.is_multiple_of(30 * MINUTE) {
             self.spoil();

@@ -128,6 +128,10 @@ impl Play {
             }
             Skill::Painting => self.at(id, "easel", u8::from(keeps)),
             Skill::Learning => self.at(id, "bookshelf", 0),
+            Skill::Music => self.at(id, "guitar", 0),
+            Skill::Woodwork => self.at(id, "workbench", u8::from(keeps)),
+            // Whatever there is to do for it: the rest is refused.
+            Skill::Gardening => (0..3).for_each(|offer| self.at(id, "vegetable-bed", offer)),
         }
     }
 
@@ -138,7 +142,8 @@ impl Play {
             return;
         };
         let work = person.job.as_ref().map(|job| job.line);
-        let good = person.skill(Skill::Painting) >= 45;
+        let craft = self.world.craft(person);
+        let good = person.skill(craft) >= 45;
         match wish {
             Wish::Skill(skill, _) => self.practise(id, skill, false),
             Wish::Post(line, _) => {
@@ -149,7 +154,8 @@ impl Play {
                     self.practise(id, skill, false);
                 }
             }
-            Wish::Show | Wish::Hung => self.practise(id, Skill::Painting, good),
+            Wish::Show | Wish::Hung => self.practise(id, craft, good),
+            Wish::Audience => self.practise(id, Skill::Music, false),
             Wish::Table | Wish::Guests => {
                 if self.world.minute() / 60 == 17 && (!self.has_evening() || self.is_cook(id)) {
                     self.tell(id, Activity::Cook { hob: None });
@@ -462,7 +468,10 @@ impl Play {
                 Plan::Trades if (15..19).contains(&hour) && day % 3 == u64::from(id.0 % 3) => {
                     self.go_out(id, day);
                 }
-                Plan::Trades if person.skill(Skill::Painting) >= 25 => self.at(id, "easel", 1),
+                Plan::Trades if person.skill(self.world.craft(person)) >= 25 => {
+                    let craft = self.world.craft(person);
+                    self.practise(id, craft, true);
+                }
                 Plan::Works => {
                     let skill = person.job.as_ref().and_then(|job| job.line.skill());
                     match skill.filter(|&skill| !self.is_tired(id, skill)) {

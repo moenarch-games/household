@@ -63,6 +63,10 @@ pub enum Activity {
         with: PersonId,
         manner: Manner,
     },
+    /// Sits down where somebody plays, for as long as they do.
+    Listen {
+        to: PersonId,
+    },
     Work,
     /// Goes to see another household.
     Visit {
@@ -158,6 +162,8 @@ pub enum Setback {
     NoStove,
     NoFridge,
     NoSink,
+    /// It is not sown, not dry or not ripe.
+    NoUse,
     /// The other one is out, asleep or busy.
     NotNow,
     /// Something more pressing came up.

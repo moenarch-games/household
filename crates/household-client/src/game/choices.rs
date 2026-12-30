@@ -1,7 +1,7 @@
 //! What somebody can be told to do with what was clicked.
 
 use crate::words;
-use household_sim::catalogue::{Kind, Service};
+use household_sim::catalogue::{Kind, Service, Skill, Tends};
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId, ObjectId, Switch, ThingId, ThingKind};
 use household_sim::pass::Terms;
@@ -45,7 +45,10 @@ pub fn title(sim: &World, lot: LotId, hit: Hit) -> String {
                     let lent = if object.loan.is_some() { ", lent" } else { "" };
                     format!("{} by {}, {good}{lent}", kind.name, made.name)
                 }
-                None => kind.name.clone(),
+                None => match object.ground(kind) {
+                    Some(ground) => format!("{}, {}", kind.name, words::ground(ground)),
+                    None => kind.name.clone(),
+                },
             })
         }
         Hit::Thing(id) => {
@@ -54,6 +57,13 @@ pub fn title(sim: &World, lot: LotId, hit: Hit) -> String {
         }
         Hit::Floor(_) => "Here".into(),
     }
+}
+
+/// Whether something grows on what is under the pointer.
+pub fn grows(sim: &World, lot: LotId, hit: Hit) -> bool {
+    let Hit::Object(id) = hit else { return false };
+    let found = sim.lot(lot).and_then(|l| l.object(sim.catalogue(), id));
+    found.is_some_and(|(_, kind)| kind.grows.is_some())
 }
 
 /// What a kind's own offers give, in a few words.
@@ -73,11 +83,24 @@ fn remark(kind: &Kind, offer: usize) -> String {
         words = format!("{words}, {}", words::skill(skill).to_lowercase());
     }
     if offer.earns.is_some() {
-        words = if offer.keeps {
-            "goes to the nearest free wall".into()
+        words = if offer.makes.is_some() {
+            "goes to the nearest free place".into()
         } else {
-            "the street pays less for each more".into()
+            "each more fetches less for a while".into()
         };
+    }
+    if let Some(work) = offer.tends {
+        let days = kind.grows.map_or(0, |grows| grows.days);
+        words = match work {
+            Tends::Sow => format!("ripe in {days} days or so, if it is watered"),
+            Tends::Water => "lasts a day; dry it does not grow".into(),
+            Tends::Harvest => "for the larder: dinners cost less, and are better".into(),
+        };
+    }
+    if offer.heard {
+        words.push_str(", heard in the whole room");
+    } else if !offer.together.is_empty() {
+        words.push_str(", more so with somebody");
     }
     if offer.private {
         words.push_str(", alone");
@@ -91,9 +114,12 @@ fn lesson(sim: &World, teacher: Option<PersonId>, learner: Option<PersonId>) -> 
     let both = of(teacher).zip(of(learner));
     let skill = both.and_then(|(teacher, learner)| sim.lesson(teacher, learner));
     match skill {
-        Some(household_sim::catalogue::Skill::Cooking) => "cooking; quicker than alone",
-        Some(household_sim::catalogue::Skill::Painting) => "painting; quicker than alone",
-        Some(household_sim::catalogue::Skill::Learning) => "what is in the books",
+        Some(Skill::Cooking) => "cooking; quicker than alone",
+        Some(Skill::Painting) => "painting; quicker than alone",
+        Some(Skill::Learning) => "what is in the books",
+        Some(Skill::Music) => "music; quicker than alone",
+        Some(Skill::Woodwork) => "woodwork; quicker than alone",
+        Some(Skill::Gardening) => "what a garden needs",
         None => "",
     }
 }
@@ -199,7 +225,7 @@ fn hand_over(sim: &World, ours: HouseholdId, id: ObjectId) -> Vec<Offered> {
         return all;
     };
     if object.loan.is_some_and(|loan| loan.from == ours) {
-        let note = "it hangs at home again at once".to_owned();
+        let note = "it is at home again at once".to_owned();
         let back = Deed::Ask(Command::CallBack(id));
         all.push(("Take it back".into(), note, back));
     }
@@ -327,6 +353,12 @@ pub fn choices(
             _ => {}
         },
         Hit::Person(with) => {
+            let listen = Activity::Listen { to: with };
+            tell(
+                "Listen to them play",
+                "for as long as they do".into(),
+                listen,
+            );
             for manner in Manner::ALL {
                 let note = match manner {
                     Manner::Chat => "about this and that",

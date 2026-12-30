@@ -225,8 +225,12 @@ fn what_is_painted_for_the_home_hangs_there_and_can_be_sold() {
         offer: 1,
     };
     it.tell(marlo, paint).unwrap();
-    let hung = it.until(1, |event| matches!(event, Event::Hung(_)));
-    assert_eq!(hung, Some(Event::Hung(marlo)));
+    let hung = it.until(1, |event| matches!(event, Event::Kept { .. }));
+    let kept = Event::Kept {
+        person: marlo,
+        kind: "painting".into(),
+    };
+    assert_eq!(hung, Some(kept));
     let painting = it.find("painting");
     let object = it.world.lot(it.lot).unwrap().objects[&painting].clone();
     let made = object.made.clone().expect("somebody made it");

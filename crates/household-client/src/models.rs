@@ -324,6 +324,12 @@ fn standin(name: &str) -> Option<MeshData> {
         "prop.snack" | "prop.brush" | "prop.can" | "prop.groceries" => {
             vec![(v(-0.05, 0.0, -0.05), v(0.05, 0.12, 0.05))]
         }
+        "prop.guitar" => vec![
+            (v(-0.2, -0.17, -0.05), v(0.2, 0.17, 0.05)),
+            (v(0.2, -0.03, 0.0), v(0.7, 0.03, 0.05)),
+        ],
+        "prop.saw" => vec![(v(-0.01, -0.05, 0.0), v(0.01, 0.05, 0.44))],
+        "prop.hoe" => vec![(v(-0.015, -0.9, 0.3), v(0.015, 0.3, 0.33))],
         _ if name.starts_with("floor.") => vec![(v(-0.5, -0.03, -0.5), v(0.5, 0.012, 0.5))],
         _ => return None,
     };

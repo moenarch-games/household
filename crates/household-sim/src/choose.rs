@@ -2,9 +2,10 @@
 //! it helps with what they lack, how long it takes to get there and to do, what they are like and
 //! the time of day.
 
-use crate::catalogue::{Need, Offer, Service, Skill, Whence};
+use crate::catalogue::{Key, Movement, Need, Offer, Service, Skill, Whence};
 use crate::errand::{KEEPS, Seats};
 use crate::home::{LotId, ThingId, ThingKind};
+use crate::music::HEARABLE;
 use crate::person::{HOUR, LOW, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
 use crate::plan::Reach;
 use crate::task::{Activity, Manner, Why};
@@ -66,6 +67,12 @@ impl World {
         self.think_of_food(person, home, &reach, &mut ideas);
         self.think_of_people(id, person, home, &reach, &mut ideas);
         self.think_of_chores(person, home, &reach, &mut ideas);
+        let garden = self.think_of_garden(person, home, &reach).into_iter();
+        ideas.extend(garden.map(|(what, worth)| Idea {
+            what,
+            why: Why::Chore,
+            worth,
+        }));
         let next_door = self.think_of_neighbours(id, person, home).into_iter();
         ideas.extend(next_door.map(|(what, worth)| Idea {
             what,
@@ -89,10 +96,18 @@ impl World {
                 continue;
             }
             for (index, offer) in kind.offers.iter().enumerate() {
-                if offer.verb.is_none() || person.visit.is_some() && !Self::is_for_guests(offer) {
+                if offer.verb.is_none()
+                    || offer.tends.is_some()
+                    || person.visit.is_some() && !Self::is_for_guests(offer)
+                {
                     continue;
                 }
-                let Some((value, minutes, need)) = self.gain(person, offer) else {
+                let with = self.joins(home, object, offer);
+                // Nobody sits down with somebody they cannot stand.
+                if with.is_some_and(|with| person.liking(with) <= SHUNNED) {
+                    continue;
+                }
+                let Some((value, minutes, need)) = self.gain(person, offer, with.is_some()) else {
                     continue;
                 };
                 let room = plan.room_at(it.cell.tile());
@@ -124,7 +139,7 @@ impl World {
                         idea = idea * 3 / 4;
                     }
                 }
-                idea = idea * self.liking(person, offer) / 100;
+                idea = idea * self.liking(person, home, offer) / 100;
                 ideas.push(Idea {
                     what: Activity::Use {
                         object,
@@ -137,16 +152,19 @@ impl World {
         }
     }
 
-    /// What an offer is worth to somebody now, how long they would take it up, and for which need
-    /// above all.
-    fn gain(&self, person: &Person, offer: &Offer) -> Option<(i32, i32, Need)> {
+    /// What an offer is worth to somebody now, alone or with somebody who is at it already, how long
+    /// they would take it up, and for which need above all.
+    fn gain(&self, person: &Person, offer: &Offer, joins: bool) -> Option<(i32, i32, Need)> {
         let (least, most) = offer.minutes;
+        let of = |all: &[(Need, i32)], need: Need| {
+            all.iter()
+                .find(|(n, _)| *n == need)
+                .map_or(0, |&(_, by)| by)
+        };
         let gives = |need: Need| {
-            let by = offer.gives.iter().find(|(n, _)| *n == need);
-            by.map_or(
-                0,
-                |&(_, by)| if by > 0 { by * offer.quality / 100 } else { by },
-            )
+            let by = of(&offer.gives, need);
+            let alone = if by > 0 { by * offer.quality / 100 } else { by };
+            alone + if joins { of(&offer.together, need) } else { 0 }
         };
         let minutes = match offer.until {
             Some(need) if gives(need) > 0 => {
@@ -157,7 +175,11 @@ impl World {
         };
         let mut value = 0;
         let mut best: Option<(i32, Need)> = None;
-        for &(need, _) in &offer.gives {
+        let more = offer
+            .together
+            .iter()
+            .filter(|(need, _)| joins && offer.gives.iter().all(|(given, _)| given != need));
+        for &(need, _) in offer.gives.iter().chain(more) {
             let gain = (gives(need) * minutes / 60).min(100 - person.needs.of(need));
             let by = urgency(person, need) * gain;
             value += by;
@@ -200,10 +222,14 @@ impl World {
     }
 
     /// How much somebody of this kind likes to do that, in percent.
-    fn liking(&self, person: &Person, offer: &Offer) -> i32 {
+    fn liking(&self, person: &Person, home: LotId, offer: &Offer) -> i32 {
         let mut percent = 100;
         let bookish = offer.service == Some(Service::Books);
         let creative = offer.skill == Some(Skill::Painting);
+        let writes = offer.skill == Some(Skill::Learning) && offer.earns.is_some();
+        let plays = offer.skill == Some(Skill::Music);
+        let builds = offer.skill == Some(Skill::Woodwork);
+        let moves = matches!(offer.movement, Movement::Dance | Movement::Stretch);
         for one in &person.traits {
             percent = percent
                 * match one {
@@ -213,20 +239,37 @@ impl World {
                     Trait::Restless if creative => 120,
                     Trait::Tidy if offer.service == Some(Service::Wash) => 125,
                     Trait::Bookish if offer.service == Some(Service::Show) => 60,
+                    Trait::Bookish if writes => 140,
+                    Trait::Creative if plays => 130,
+                    Trait::Sociable if plays => 135,
+                    Trait::Restless if builds => 170,
+                    Trait::Restless if moves => 160,
+                    Trait::EarlyRiser if offer.movement == Movement::Stretch => 140,
                     _ => 100,
                 }
                 / 100;
         }
-        // One paints for the home when one wants to have one's pictures there.
+        // One makes things for the home when one wants to have them there.
         let shows = person.wish.is_some_and(|wished| match wished.what {
             Wish::Show => true,
             // Something to give away has to be there first.
             Wish::Hung => self.shown_by_name(person) < 2,
             _ => false,
         });
-        let good = person.skill(Skill::Painting) >= 45;
-        if offer.keeps != (shows && good) && offer.earns.is_some() {
-            return 0;
+        if let (Some(skill), Some(_)) = (offer.skill, offer.earns) {
+            let good = person.skill(skill) >= 45;
+            let keeps = shows && good && self.craft(person) == skill;
+            // A few useful things as well, once they are no shame.
+            let useful = builds && person.skill(skill) >= 25;
+            let stays = offer
+                .makes
+                .as_ref()
+                .map(|kind| keeps || useful && self.lacks(home, kind));
+            // Whoever could keep something does not sell it.
+            let sells = || !keeps && !(useful && self.lacks_any(home, skill));
+            if !stays.unwrap_or_else(sells) {
+                return 0;
+            }
         }
         if let Some(skill) = offer.skill
             && self.strives_for(person, skill)
@@ -243,7 +286,44 @@ impl World {
         if creative && !person.is(Trait::Creative) {
             percent = percent * (55 + person.skill(Skill::Painting) / 2) / 100;
         }
+        // Whoever plays well enough would rather do it with somebody there to hear it.
+        let heard = || self.others(home).any(|(_, other)| !self.is_asleep(other));
+        if plays && person.skill(Skill::Music) >= HEARABLE && heard() {
+            percent = percent * 3 / 2;
+        }
+        // The first weeks with an instrument, a plane or a pen are more toil than joy.
+        if plays || builds || writes {
+            let skill = offer.skill.map_or(50, |skill| person.skill(skill));
+            percent = percent * (58 + skill * 3 / 4).min(100) / 100;
+        }
         percent
+    }
+
+    /// Whether a home has fewer than two of something people make.
+    fn lacks(&self, home: LotId, kind: &Key) -> bool {
+        let objects = self
+            .lot(home)
+            .into_iter()
+            .flat_map(|lot| lot.objects.values());
+        objects.filter(|object| object.kind == *kind).count() < 2
+    }
+
+    /// Whether it does of anything somebody can make there with a skill.
+    fn lacks_any(&self, home: LotId, skill: Skill) -> bool {
+        let all = self.lot(home).into_iter();
+        let mut kinds = all.flat_map(|lot| lot.furniture(self.catalogue()));
+        kinds.any(|(_, _, kind)| {
+            let mut made = kind
+                .offers
+                .iter()
+                .filter(|offer| offer.skill == Some(skill));
+            made.any(|offer| {
+                offer
+                    .makes
+                    .as_ref()
+                    .is_some_and(|kind| self.lacks(home, kind))
+            })
+        })
     }
 
     fn think_of_food(&self, person: &Person, home: LotId, reach: &Reach, ideas: &mut Vec<Idea>) {
@@ -348,6 +428,21 @@ impl World {
             // They look for others before they miss them, but not all day.
             let soon = person.needs.of(Need::Company) < 92;
             wants = wants * 3 / 2 + if soon { 6 } else { 0 };
+        }
+        // Where somebody plays well one goes to hear them.
+        let joy = urgency(person, Need::Fun);
+        for (to, by) in self.think_of_music(person, home) {
+            let far = self.person(to).and_then(|to| reach.to(to.spot.cell()));
+            let gain = (by / 2).min(100 - person.needs.of(Need::Fun));
+            if let Some(far) = far.filter(|_| !person.shuns(Shun::Person(to), now)) {
+                // It is not to be had at any hour, so one drops in for less than one lacks.
+                let draws = if gain > 3 { by * 4 } else { 0 };
+                ideas.push(Idea {
+                    what: Activity::Listen { to },
+                    why: Why::Needs(Need::Fun),
+                    worth: worth(joy * gain + wants * 12, 30, far) + draws,
+                });
+            }
         }
         for (with, other) in self.others(home) {
             if person.shuns(Shun::Person(with), now)

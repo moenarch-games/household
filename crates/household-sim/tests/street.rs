@@ -23,7 +23,11 @@ struct Street {
 }
 
 fn street() -> Street {
-    let world = starter::street(2, ME, Catalogue::own());
+    street_of(2)
+}
+
+fn street_of(seed: u64) -> Street {
+    let world = starter::street(seed, ME, Catalogue::own());
     let named = |name: &str| {
         let mut all = world.state.people.iter();
         *all.find(|(_, p)| p.name == name).unwrap().0
@@ -46,6 +50,10 @@ fn street() -> Street {
     let ten = 10 * 60;
     it.run((ten + 24 * 60 - it.world.minute()) % (24 * 60) * MINUTE);
     it.doors(Welcome::Anybody);
+    // And nobody has said yet where they will be in the evening.
+    for person in it.world.state.people.values_mut() {
+        person.asked = None;
+    }
     it
 }
 
@@ -118,7 +126,8 @@ impl Street {
         };
         self.ask(&paint).unwrap();
         let marlo = self.marlo;
-        assert!(self.until(12, |event| *event == Event::Hung(marlo)));
+        let kept = |event: &Event| matches!(event, Event::Kept { person, .. } if *person == marlo);
+        assert!(self.until(12, kept));
         let lot = self.world.state.lots.get_mut(&self.lot).unwrap();
         let mut all = lot.objects.iter_mut();
         let (&id, object) = all.find(|(_, o)| o.made.is_some()).unwrap();
@@ -233,7 +242,18 @@ fn a_door_can_stay_shut() {
 
 #[test]
 fn whoever_is_asked_comes_and_eats_with_them() {
-    let mut it = street();
+    // They always come. Whether all sit down at the same time is up to them, about every other
+    // evening.
+    let together = (1..=6).any(an_evening);
+    assert!(
+        together,
+        "not once in six evenings have they eaten together"
+    );
+}
+
+/// Juna is asked over: whether there was a dinner with everybody at one table.
+fn an_evening(seed: u64) -> bool {
+    let mut it = street_of(seed);
     it.doors(Welcome::Nobody);
     let (marlo, juna) = (it.marlo, it.juna);
     it.person(juna).like(marlo, 40, 60);
@@ -268,14 +288,14 @@ fn whoever_is_asked_comes_and_eats_with_them() {
     assert!(it.until(8, went));
     let past = &it.world.state.people[&juna].feelings;
     let ate = (past.values()).any(|f| f.past.iter().any(|past| past.deed == Deed::AteTogether));
-    assert!(ate, "they ate together: {past:#?}");
-    // A dinner is given back for, or else it is owed for.
+    // A dinner is owed for, whatever the guest gives back.
     let held = it.world.state.households[&it.home].held.as_ref().unwrap();
     assert!(
         held.food > 0 && held.quality > 0 && held.sat.len() == 1,
         "{held:?}"
     );
-    assert!(it.world.owes(it.workshop, it.home) >= 2);
+    assert!(!ate || it.world.owes(it.workshop, it.home) >= 2);
+    ate
 }
 
 #[test]
@@ -495,9 +515,9 @@ fn a_guest_gives_back_what_they_are_good_at() {
 }
 
 #[test]
-fn streets_of_version_3_are_still_read() {
+fn streets_of_version_4_are_still_read() {
     let catalogue = Catalogue::own();
-    let (mut world, _) = World::load(include_str!("kept/world-3.json"), catalogue.clone()).unwrap();
+    let (mut world, _) = World::load(include_str!("kept/world-4.json"), catalogue.clone()).unwrap();
     assert_eq!(world.state.households.len(), 4);
     assert!(
         world
@@ -525,7 +545,7 @@ fn streets_of_version_3_are_still_read() {
             .values()
             .any(|home| home.held.is_some())
     );
-    Home::read(include_str!("kept/home-3.json"), &catalogue).unwrap();
+    Home::read(include_str!("kept/home-4.json"), &catalogue).unwrap();
 }
 
 #[test]

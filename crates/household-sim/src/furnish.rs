@@ -146,6 +146,10 @@ impl World {
             found.map(|(_, object, _)| object.cell.tile())
         };
         let is = |service: Service| kind.serves(service);
+        if kind.grows.is_some() {
+            let mut open = plan.rooms.iter().filter(|room| room.outdoors);
+            return open.next().and_then(|room| room.tiles.first().copied());
+        }
         let near = if is(Service::Toilet) || is(Service::Wash) {
             with(Service::Toilet).or_else(|| with(Service::Wash))
         } else if [

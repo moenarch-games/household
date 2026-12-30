@@ -191,6 +191,10 @@ pub enum Moment {
     Better,
     /// Somebody put in a word for them or showed them something, in return for an evening.
     Helped,
+    /// Somebody sat down to hear them play.
+    Heard,
+    /// They brought in what they had grown.
+    Harvested,
 }
 
 impl Moment {
@@ -236,7 +240,9 @@ impl Moment {
             Self::GoodEvening => (4, 26),
             Self::Helped => (2, 12),
             Self::Better => (7, 40),
-            Self::GoodDay => (8, 20),
+            Self::GoodDay => (10, 20),
+            Self::Heard => (7, 12),
+            Self::Harvested => (6, 14),
         }
     }
 }
@@ -358,6 +364,12 @@ pub enum Deed {
     PutInAWord,
     /// Was at the same work that day.
     WorkedTogether,
+    /// Made music it was good to listen to.
+    PlayedWell,
+    /// Practised where they had to hear it.
+    PlayedBadly,
+    /// Danced, played music or a game with them.
+    PlayedTogether,
 }
 
 impl Deed {
@@ -375,6 +387,8 @@ impl Deed {
                 | Self::LentSomething
                 | Self::PutInAWord
                 | Self::WorkedTogether
+                | Self::PlayedWell
+                | Self::PlayedTogether
         )
     }
 }

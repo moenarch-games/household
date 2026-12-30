@@ -139,6 +139,7 @@ impl World {
             }
             return;
         };
+        self.hear(person, home);
         self.suffer(id, person, home);
         self.duty(id, person, home);
         self.appointment(id, person, home);
@@ -453,6 +454,7 @@ impl World {
                 vec![(Need::Food, 1)]
             }
             Activity::Talk { .. } => vec![(Need::Company, 1)],
+            Activity::Listen { .. } => vec![(Need::Fun, 1), (Need::Company, 1)],
             Activity::Drop => vec![(Need::Sleep, 1)],
             _ => Vec::new(),
         };
@@ -496,7 +498,7 @@ impl World {
             };
         let shun = match task.what {
             Activity::Use { object, .. } => Some(Shun::Object(object)),
-            Activity::Talk { with, .. } => Some(Shun::Person(with)),
+            Activity::Talk { with, .. } | Activity::Listen { to: with } => Some(Shun::Person(with)),
             Activity::Eat { meal: thing } | Activity::Clear { thing } => Some(Shun::Thing(thing)),
             Activity::Cook { .. } => Some(Shun::Service(crate::catalogue::Service::Hob)),
             Activity::Snack { .. } => Some(Shun::Service(crate::catalogue::Service::ColdStore)),
@@ -850,6 +852,14 @@ impl World {
                 };
                 person.needs.add(need, by * PER_STEP / 100);
             }
+            let with = errand
+                .offer
+                .and_then(|(object, _)| self.joins(home, object, offer));
+            if with.is_some() {
+                for &(need, percent) in &offer.together {
+                    person.needs.add(need, percent * PER_STEP);
+                }
+            }
             until = offer.until;
             asleep = offer.asleep;
         }
@@ -871,6 +881,10 @@ impl World {
             Then::Go
         } else {
             Self::set(person, Step::Act { errand, done });
+            // After a few bars the others prick up their ears.
+            if u64::from(done) == 2 * MINUTE {
+                self.draw_listeners(id, person, home);
+            }
             Then::Stay
         }
     }
@@ -915,9 +929,14 @@ impl World {
         let kind = self
             .lot(home)
             .and_then(|lot| lot.object(self.catalogue(), object));
-        kind.and_then(|(_, kind)| {
+        kind.and_then(|(object, kind)| {
             let serves = |offer: &&Offer| offer.places.contains(&place);
-            Some(kind.offers.iter().find(serves)?.quality)
+            let quality = kind.offers.iter().find(serves)?.quality;
+            // One sits as well on it as it was made.
+            let made = object.made.as_ref();
+            Some(made.map_or(quality, |made| {
+                quality * (60 + i32::from(made.quality) * 6 / 10) / 100
+            }))
         })
         .unwrap_or(50)
     }
@@ -981,5 +1000,11 @@ fn settled(errand: &Errand) -> bool {
             | Movement::Rinse
             | Movement::Shower
             | Movement::StandEat
+            | Movement::PlayKeys
+            | Movement::Strum
+            | Movement::SitGame
+            | Movement::Write
+            | Movement::Saw
+            | Movement::Bathe
     )
 }

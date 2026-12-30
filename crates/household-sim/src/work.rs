@@ -15,6 +15,9 @@ pub enum Line {
     Kitchen,
     Signs,
     Buses,
+    Joinery,
+    Concerts,
+    Nursery,
 }
 
 /// How much of the day goes to work.
@@ -52,10 +55,18 @@ pub const BEGINS: i16 = 35;
 /// Minutes of practice in a day of work that asks for a skill, by how long it is.
 const LEARNS: [i32; 3] = [35, 60, 90];
 /// How much has to speak for somebody on a day for them to go home content with it.
-const GOOD_DAY: i16 = 4;
+const GOOD_DAY: i16 = 5;
 
 impl Line {
-    pub const ALL: [Self; 4] = [Self::Archive, Self::Kitchen, Self::Signs, Self::Buses];
+    pub const ALL: [Self; 7] = [
+        Self::Archive,
+        Self::Kitchen,
+        Self::Signs,
+        Self::Buses,
+        Self::Joinery,
+        Self::Concerts,
+        Self::Nursery,
+    ];
 
     #[must_use]
     pub const fn titles(self) -> [&'static str; GRADES] {
@@ -74,6 +85,19 @@ impl Line {
                 "Stage painter",
             ],
             Self::Buses => ["Bus cleaner", "Bus driver", "Senior driver", "Shift leader"],
+            Self::Joinery => ["Joiner's help", "Joiner", "Cabinet maker", "Master joiner"],
+            Self::Concerts => [
+                "Page turner",
+                "Accompanist",
+                "Music teacher",
+                "Concert pianist",
+            ],
+            Self::Nursery => [
+                "Nursery hand",
+                "Gardener",
+                "Senior gardener",
+                "Head of the nursery",
+            ],
         }
     }
 
@@ -85,6 +109,9 @@ impl Line {
             Self::Kitchen => [11, 15, 20, 28],
             Self::Signs => [11, 14, 19, 27],
             Self::Buses => [11, 13, 15, 17],
+            Self::Joinery => [11, 15, 19, 26],
+            Self::Concerts => [10, 14, 20, 30],
+            Self::Nursery => [11, 14, 18, 25],
         }
     }
 
@@ -96,6 +123,9 @@ impl Line {
             Self::Kitchen => Some(Skill::Cooking),
             Self::Signs => Some(Skill::Painting),
             Self::Buses => None,
+            Self::Joinery => Some(Skill::Woodwork),
+            Self::Concerts => Some(Skill::Music),
+            Self::Nursery => Some(Skill::Gardening),
         }
     }
 
@@ -115,6 +145,9 @@ impl Line {
             Self::Kitchen => (LATE, 10 * 60, 17 * 60),
             Self::Signs => (WEEK, 11 * 60, 17 * 60),
             Self::Buses => (LATE, 10 * 60, 18 * 60),
+            Self::Joinery => (WEEK, 9 * 60, 16 * 60),
+            Self::Concerts => (LATE, 13 * 60, 19 * 60),
+            Self::Nursery => (WEEK, 8 * 60, 15 * 60),
         }
     }
 }

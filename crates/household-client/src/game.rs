@@ -309,13 +309,14 @@ impl Game {
                     "money",
                 )
             }
-            Event::Sold { person, amount } => {
+            Event::Sold {
+                person,
+                amount,
+                skill,
+            } => {
                 let Some(name) = name(person) else { return };
-                (
-                    format!("{name} sold a picture for ${amount}"),
-                    false,
-                    "money",
-                )
+                let what = words::sold(skill);
+                (format!("{name} sold {what} for ${amount}"), false, "money")
             }
             Event::Bills {
                 household,
@@ -382,9 +383,37 @@ impl Game {
                 let wish = words::wish(&self.sim, wish);
                 (format!("{name} no longer hopes for {wish}"), true, "")
             }
-            Event::Hung(person) => {
+            Event::Kept { person, ref kind } => {
                 let Some(name) = name(person) else { return };
-                (format!("{name} hung a new picture up"), false, "built")
+                let kind = self.sim.catalogue().kind_of(kind);
+                let kind = kind.map_or("thing".into(), |kind| kind.name.to_lowercase());
+                (
+                    format!("{name} made a {kind}, and it stays here"),
+                    false,
+                    "built",
+                )
+            }
+            Event::Harvested {
+                person, portions, ..
+            } => {
+                let Some(name) = name(person) else { return };
+                (
+                    format!("{name} brought in {portions} helpings for the larder"),
+                    false,
+                    "ui.order",
+                )
+            }
+            Event::Withered {
+                household,
+                ref kind,
+            } if household == ours => {
+                let kind = self.sim.catalogue().kind_of(kind);
+                let kind = kind.map_or("garden".into(), |kind| kind.name.to_lowercase());
+                (
+                    format!("What grew in the {kind} is lost: nobody saw to it"),
+                    true,
+                    "ui.refused",
+                )
             }
             Event::Taken {
                 household,
@@ -503,24 +532,25 @@ impl Game {
             } if from == ours || to == ours => {
                 let other = home(if from == ours { to } else { from });
                 let words = match (terms, from == ours) {
-                    (Terms::Give, true) => format!("{maker}'s painting hangs at {other} now"),
-                    (Terms::Give, false) => format!("{other} gave you a painting by {maker}"),
-                    (Terms::Lend, true) => format!("{other} has {maker}'s painting on loan"),
-                    (Terms::Lend, false) => format!("{other} lent you a painting by {maker}"),
-                    (Terms::Sell, true) => format!("{other} paid ${price} for {maker}'s painting"),
-                    (Terms::Sell, false) => format!("You paid {other} ${price} for a painting"),
+                    (Terms::Give, true) => format!("What {maker} made is at {other} now"),
+                    (Terms::Give, false) => format!("{other} gave you something {maker} made"),
+                    (Terms::Lend, true) => format!("{other} has what {maker} made on loan"),
+                    (Terms::Lend, false) => format!("{other} lent you something {maker} made"),
+                    (Terms::Sell, true) => format!("{other} paid ${price} for what {maker} made"),
+                    (Terms::Sell, false) => {
+                        format!("You paid {other} ${price} for something {maker} made")
+                    }
                 };
                 (words, false, if price > 0 { "money" } else { "built" })
             }
             Event::Offered { to, from, .. } if to == ours => {
-                let words = format!("{} would let you have a painting: see Street", home(from));
+                let from = home(from);
+                let words = format!("{from} would let you have something they made: see Street");
                 (words, false, "ui.order")
             }
-            Event::BroughtBack { to } if to == ours => (
-                "A painting that was lent hangs here again".into(),
-                false,
-                "built",
-            ),
+            Event::BroughtBack { to } if to == ours => {
+                ("What was lent is here again".into(), false, "built")
+            }
             _ => return None,
         })
     }
@@ -810,10 +840,12 @@ impl Game {
         if all.is_empty() {
             if let Hit::Object(_) = hit {
                 let name = choices::title(&self.sim, self.lot, hit);
-                self.note(
-                    format!("Nothing to do with the {} by itself", name.to_lowercase()),
-                    false,
-                );
+                let words = if choices::grows(&self.sim, self.lot, hit) {
+                    format!("{name}: nothing to do there just now")
+                } else {
+                    format!("Nothing to do with the {} by itself", name.to_lowercase())
+                };
+                self.note(words, false);
             }
             return;
         }

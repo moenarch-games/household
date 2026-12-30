@@ -134,6 +134,7 @@ fn people(household: HouseholdId) -> Vec<Person> {
         vec![Trait::Gourmand, Trait::Sociable],
     );
     teo.train(Skill::Cooking, 30, 0);
+    teo.train(Skill::Music, 34, 0);
     teo.job = Some(Job::new(Line::Buses, 1));
     teo.wish = Some(Wished::new(Wish::Post(Line::Kitchen, 1), 0));
     let mut marlo = Person::new(
@@ -236,7 +237,10 @@ fn furnish(b: &mut Builder<'_>) -> Result<(), Refusal> {
         ("plant", 4, 17, south),
         ("plant", 15, 10, south),
         ("rug", 6, 12, east),
+        ("guitar", 14, 17, north),
         // Outside.
+        ("vegetable-bed", 2, 20, south),
+        ("bench.garden", 13, 20, south),
         ("chair", 20, 19, south),
         ("chair", 23, 19, south),
         ("plant", 18, 18, south),

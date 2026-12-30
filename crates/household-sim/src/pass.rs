@@ -2,10 +2,13 @@
 //! there. It keeps its maker's name wherever it hangs.
 
 use crate::catalogue::Stands;
+use crate::generate::has_wall_behind;
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{HouseholdId, LotId, Object, ObjectId};
 use crate::person::{DAY, Deed, HELPS, Moment, PersonId};
+use crate::plan::Plan;
 use crate::street::ENOUGH;
+use crate::survey::troubles;
 use crate::wish::{GOOD, Wish};
 use crate::world::{Event, Refusal, World};
 use serde::{Deserialize, Serialize};
@@ -212,7 +215,7 @@ impl World {
         Ok(())
     }
 
-    /// Takes something from one home's wall and hangs it on another's.
+    /// Takes something from one home and puts it up in another.
     fn carry_over(
         &mut self,
         object: ObjectId,
@@ -272,7 +275,7 @@ impl World {
         Ok(())
     }
 
-    /// Hangs something from one lot up on another, with the picture it shows. If there is no room
+    /// Puts something from one lot up on another, with the picture it shows. If there is no room
     /// it stays where it is.
     fn move_over(
         &mut self,
@@ -292,7 +295,7 @@ impl World {
             })
         });
         let (cell, turn) = self
-            .wall_for(to, near.unwrap_or_default(), &object)
+            .place_for(to, near.unwrap_or_default(), &object)
             .ok_or(Refusal::NoRoom)?;
         (object.cell, object.turn, object.loan) = (cell, turn, loan);
         let picture = object.picture.and_then(|picture| {
@@ -316,6 +319,7 @@ impl World {
         for lot in [from, to] {
             self.survey_again(lot);
             self.forget_pictures(lot);
+            self.disturb(lot, Some(id));
         }
         Ok(object)
     }
@@ -335,18 +339,67 @@ impl World {
         }
     }
 
-    /// The free stretch of wall nearest to a spot where something fits, in the same room if it
-    /// can be, and rather where one sees it, looking into the house from its open corner.
-    pub(crate) fn wall_for(
+    /// Where something made at home could be: hung on a wall, or stood where it bars nothing.
+    pub(crate) fn place_for(
         &self,
         home: LotId,
         near: Spot,
         object: &Object,
     ) -> Option<(Cell, Turn)> {
-        let kind = self.catalogue().kind_of(&object.kind)?;
-        if kind.shape.stands != Stands::Wall {
-            return None;
+        match self.catalogue().kind_of(&object.kind)?.shape.stands {
+            Stands::Wall => self.wall_for(home, near, object),
+            Stands::Floor => self.floor_for(home, near, object),
+            _ => None,
         }
+    }
+
+    /// The free floor indoors nearest to a spot, in the same room if it can be and rather at a
+    /// wall, from where everything can still be reached.
+    fn floor_for(&self, home: LotId, near: Spot, object: &Object) -> Option<(Cell, Turn)> {
+        /// Places that are looked at closely: each means working out all ways anew.
+        const LOOKS: usize = 40;
+        let kind = self.catalogue().kind_of(&object.kind)?;
+        let (lot, plan) = (self.lot(home)?, self.plan(home));
+        let room = plan.room(near);
+        let indoors = lot.tiles().filter(|&tile| plan.is_indoors(tile));
+        let cells = indoors.flat_map(|tile| {
+            let corner = Cell::new(tile.x * 2, tile.y * 2);
+            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| corner.offset(x, y))
+        });
+        let mut there = object.clone();
+        let mut spots: Vec<(bool, bool, i32, Cell, u8, Turn)> = Vec::new();
+        for (cell, turn) in cells.flat_map(|cell| Turn::ALL.map(|turn| (cell, turn))) {
+            (there.cell, there.turn) = (cell, turn);
+            if there.cells(kind).any(|cell| cell == near.cell())
+                || crate::build::fits(lot, self.catalogue(), &there, kind).is_err()
+            {
+                continue;
+            }
+            let away = room != plan.room_at(cell.tile());
+            let free = !has_wall_behind(self, home, &object.kind, cell, turn);
+            let far = cell.middle().distance(near);
+            spots.push((away, free, far, cell, turn.quarters(), turn));
+        }
+        spots
+            .sort_by_key(|&(away, free, far, cell, quarters, _)| (away, free, far, cell, quarters));
+        let before = self.troubles(home);
+        spots
+            .into_iter()
+            .take(LOOKS)
+            .find_map(|(.., cell, _, turn)| {
+                (there.cell, there.turn) = (cell, turn);
+                let mut lot = lot.clone();
+                lot.objects.insert(ObjectId(self.state.next), there.clone());
+                let after = troubles(self, home, &lot, &Plan::new(&lot, self.catalogue()));
+                let good = after.iter().all(|trouble| before.contains(trouble));
+                good.then_some((cell, turn))
+            })
+    }
+
+    /// The free stretch of wall nearest to a spot where something fits, in the same room if it
+    /// can be, and rather where one sees it, looking into the house from its open corner.
+    fn wall_for(&self, home: LotId, near: Spot, object: &Object) -> Option<(Cell, Turn)> {
+        let kind = self.catalogue().kind_of(&object.kind)?;
         let lot = self.lot(home)?;
         let plan = self.plan(home);
         let room = plan.room(near);

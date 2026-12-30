@@ -6,7 +6,7 @@ use household_sim::grid::{Along, Cell, Edge, Tile, Turn};
 use household_sim::home::{LotId, ObjectId, Switch};
 use household_sim::person::{HOUR, MINUTE, PersonId};
 use household_sim::picture::{Album, PictureId, PictureMeta};
-use household_sim::save::Home;
+use household_sim::save::{Home, VERSION};
 use household_sim::task::{Activity, Why};
 use household_sim::{Catalogue, Command, Event, PlayerId, Refusal, Speed, Trouble, World, starter};
 
@@ -419,8 +419,13 @@ fn files_that_are_not_right_are_refused() {
             .map(|_| ())
             .unwrap_err()
     };
-    assert!(load(&text.replacen("\"version\":3", "\"version\":0", 1)).contains("never written"));
-    assert!(load(&text.replacen("\"version\":3", "\"version\":4", 1)).contains("newer"));
+    let of = |version: u32| {
+        let now = format!("\"version\":{VERSION}");
+        assert!(text.contains(&now));
+        text.replacen(&now, &format!("\"version\":{version}"), 1)
+    };
+    assert!(load(&of(0)).contains("never written"));
+    assert!(load(&of(VERSION + 1)).contains("newer"));
     assert!(load(&text[..text.len() / 2]).contains("no file"));
     assert!(load("{}").contains("no file"));
     assert!(load(&text.replace("\"size\":[16,13]", "\"size\":[16000,13]")).contains("damaged"));

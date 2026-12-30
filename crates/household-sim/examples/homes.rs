@@ -103,6 +103,8 @@ const PLANS: [Plan; 3] = [
             ("plant", 17, 23, SOUTH),
             ("rug", 6, 17, EAST),
             ("lamp.floor", 11, 23, SOUTH),
+            ("piano", 16, 19, WEST),
+            ("vegetable-bed", 5, 26, SOUTH),
         ],
         money: 700,
         welcome: Welcome::Friends,
@@ -175,6 +177,9 @@ const PLANS: [Plan; 3] = [
             ("chair", 10, 15, NORTH),
             ("sofa", 13, 13, WEST),
             ("plant", 4, 17, SOUTH),
+            ("workbench", 19, 17, NORTH),
+            ("game-table", 10, 20, SOUTH),
+            ("apple-tree", 23, 20, SOUTH),
         ],
         money: 500,
         welcome: Welcome::Anybody,
@@ -237,6 +242,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             );
             nora.train(Skill::Learning, 58, 0);
             nora.train(Skill::Cooking, 18, 0);
+            nora.train(Skill::Music, 46, 0);
             nora.job = Some(Job::new(Line::Archive, 2));
             let mut emil = somebody(
                 "Emil",
@@ -251,6 +257,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             );
             emil.train(Skill::Cooking, 56, 0);
             emil.train(Skill::Learning, 20, 0);
+            emil.train(Skill::Gardening, 32, 0);
             (vec![nora, emil], 45)
         }
         "workshop" => {
@@ -279,6 +286,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
                 &[Trait::Restless, Trait::Careless],
             );
             sami.train(Skill::Cooking, 24, 0);
+            sami.train(Skill::Woodwork, 38, 0);
             sami.job = Some(Job::new(Line::Buses, 2));
             (vec![juna, sami], 35)
         }

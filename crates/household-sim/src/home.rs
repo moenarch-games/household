@@ -3,6 +3,7 @@
 
 use crate::catalogue::{Catalogue, Key, Kind, Place, Posture};
 use crate::grid::{Cell, Edge, Spot, TILE, Tile, Turn};
+use crate::grow::Crop;
 use crate::pass::Loan;
 use crate::person::PersonId;
 use crate::picture::PictureId;
@@ -84,6 +85,8 @@ pub struct Object {
     pub made: Option<Made>,
     /// Whose it is, if it is only lent.
     pub loan: Option<Loan>,
+    /// What grows on it.
+    pub crop: Option<Crop>,
 }
 
 /// Something people made themselves.
@@ -97,7 +100,7 @@ pub struct Made {
 }
 
 impl Object {
-    /// What it adds to a room: a good painting much, a poor one nothing.
+    /// What it adds to a room: something made well much, something made badly nothing.
     #[must_use]
     pub fn charm(&self, kind: &Kind) -> i32 {
         let made = self

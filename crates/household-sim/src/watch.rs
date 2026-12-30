@@ -102,15 +102,20 @@ pub fn pastime(world: &World, person: &Person) -> &'static str {
         Activity::Eat { .. } | Activity::Snack { .. } => "eating",
         Activity::Clear { .. } => "cleaning up",
         Activity::Talk { .. } => "talking",
+        Activity::Listen { .. } => "listening",
         Activity::Linger if person.heeds.is_some() => "talking",
         Activity::Linger | Activity::Go { .. } | Activity::Drop => "idle",
         Activity::Work | Activity::Visit { .. } | Activity::GoHome => "walking",
         Activity::Use { object, offer } => {
             let lot = person.lot();
             let offer = lot.and_then(|lot| world.offer(lot, Some((object, offer))));
-            match offer.map(|(_, offer)| (offer.service, offer.earns.is_some())) {
+            match offer.map(|(_, offer)| (offer.service, offer)) {
                 Some((Some(Service::Wash | Service::Toilet), _)) => "washing",
                 Some((Some(Service::Seat), _)) => "resting",
+                Some((_, offer)) if offer.tends.is_some() => "gardening",
+                Some((_, offer)) if offer.heard => "playing music",
+                Some((_, offer)) if offer.earns.is_some() => "making things",
+                Some((_, offer)) if !offer.together.is_empty() => "games and dancing",
                 _ => "pastimes",
             }
         }
@@ -131,6 +136,7 @@ pub fn word(world: &World, what: &Activity) -> String {
         Activity::Eat { .. } => "eat".into(),
         Activity::Clear { .. } => "clear".into(),
         Activity::Talk { .. } => "talk".into(),
+        Activity::Listen { .. } => "listen".into(),
         Activity::Work => "go to work".into(),
         Activity::Visit { .. } => "go next door".into(),
         Activity::GoHome => "go home".into(),
@@ -287,7 +293,9 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Better { .. }
         | Event::Fulfilled { .. }
         | Event::GaveUpWish { .. }
-        | Event::Hung(_)
+        | Event::Kept { .. }
+        | Event::Harvested { .. }
+        | Event::Withered { .. }
         | Event::Taken { .. } => {}
     }
 }

@@ -17,6 +17,8 @@ pub enum Trouble {
     NoWayTo(ObjectId),
     /// It is for being alone and has no closed room around it.
     NotPrivate(ObjectId),
+    /// It is to grow and stands indoors.
+    NoSun(ObjectId),
     /// Nothing in the home does this.
     Missing(Service),
     /// There are fewer beds than people.
@@ -88,6 +90,9 @@ pub(crate) fn troubles(world: &World, id: LotId, lot: &Lot, plan: &Plan) -> Vec<
         let private = kind.offers.iter().any(|offer| offer.private);
         if private && room.is_none_or(|room| plan.rooms[room].outdoors) {
             all.push(Trouble::NotPrivate(object));
+        }
+        if kind.grows.is_some() && room.is_some_and(|room| !plan.rooms[room].outdoors) {
+            all.push(Trouble::NoSun(object));
         }
     }
     let people = world

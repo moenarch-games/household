@@ -149,6 +149,26 @@ pub fn home(seed: u64, how: Home, catalogue: Arc<Catalogue>) -> World {
         if chance.percent(60) {
             wants.push(("easel", second));
         }
+        let pastimes = [
+            "piano",
+            "guitar",
+            "game-table",
+            "record-player",
+            "mat",
+            "workbench",
+            "desk",
+            "stove.tiled",
+        ];
+        for room in [living, second] {
+            if let Some(kind) = chance.pick(&pastimes) {
+                wants.push((kind, room));
+            }
+        }
+        if chance.percent(60) {
+            // North of every house there is some garden.
+            let garden = Tile::new(0, 0);
+            wants.push(("vegetable-bed", garden));
+        }
     }
     if comfort {
         wants.extend([
@@ -240,7 +260,13 @@ fn room_tiles(world: &World, lot: LotId, room: Tile) -> Option<Vec<Tile>> {
     Some(plan.rooms[plan.room_at(room)?].tiles.clone())
 }
 
-fn has_wall_behind(world: &World, lot: LotId, kind: &Key, cell: Cell, turn: Turn) -> bool {
+pub(crate) fn has_wall_behind(
+    world: &World,
+    lot: LotId,
+    kind: &Key,
+    cell: Cell,
+    turn: Turn,
+) -> bool {
     let (Some(kind), Some(lot)) = (world.catalogue().kind_of(kind), world.lot(lot)) else {
         return false;
     };

@@ -1,6 +1,5 @@
-//! The Blender kit: the build of asset-tooling's `household-kit` that
-//! `assets/household-kit.pin.json` names. Natively it is the folder `scripts/fetch-kit.sh` checks
-//! and unpacks it into, in the browser the archive beside the page.
+//! The game's models, `assets/household-kit`, which `kit/build.ts` makes. Natively they are read from
+//! that folder, in the browser from an archive of it beside the page.
 
 use render_engine::glam::Vec3;
 use render_engine::material::{StandardMaterial, TextureData};
@@ -13,7 +12,7 @@ use render_engine_kits::{Files, Kit};
 use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
-const PIN: &str = include_str!("../../../assets/household-kit.pin.json");
+const BUILD: &str = include_str!("../../../assets/household-kit/export.ref.json");
 /// Every key of the kit begins with it.
 const PREFIX: &str = "household-kit.kit.";
 /// The movements of a body are with the piece of its name and this, which shows nothing itself.
@@ -136,15 +135,15 @@ impl Release {
     }
 }
 
-/// Reads the kit from `$HOUSEHOLD_KIT`, any build of it, or from `target/household-kit`.
+/// Reads the kit from `$HOUSEHOLD_KIT`, any build of it, or from the game's own `assets`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read(encoding: Encoding) -> Result<Release, String> {
     let folder = std::env::var_os("HOUSEHOLD_KIT").map_or_else(
-        || concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/household-kit").into(),
+        || concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/household-kit").into(),
         std::path::PathBuf::from,
     );
     Release::read(render_engine_kits::Dir(folder), encoding)
-        .map_err(|error| format!("no kit: {error}; scripts/fetch-kit.sh fetches it"))
+        .map_err(|error| format!("no kit: {error}"))
 }
 
 /// Fetches the kit's archive from beside the page.
@@ -155,8 +154,8 @@ pub async fn fetch(encoding: Encoding) -> Result<Release, String> {
     let failed = |error: JsValue| format!("the kit did not come: {error:?}");
     let window = web_sys::window().ok_or("no window")?;
     // The hash in the address keeps a cached older release away.
-    let pin: serde_json::Value = serde_json::from_str(PIN).map_err(|e| e.to_string())?;
-    let build = pin["tarSha256"].as_str().ok_or("no kit is pinned")?;
+    let build: serde_json::Value = serde_json::from_str(BUILD).map_err(|e| e.to_string())?;
+    let build = build["sha256"].as_str().ok_or("the kit has no name")?;
     let address = format!("household-kit.kit.tar?{build}");
     let answer = JsFuture::from(window.fetch_with_str(&address)).await;
     let answer: web_sys::Response = answer.map_err(failed)?.dyn_into().map_err(failed)?;
@@ -204,6 +203,24 @@ fn untar(tar: &[u8]) -> Result<HashMap<String, Vec<u8>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::figure::clip;
+    use household_sim::Catalogue;
+
+    #[test]
+    fn the_kit_has_a_model_for_all_there_is_and_every_movement() {
+        let kit = read(Encoding::Rgba8).unwrap();
+        for kind in Catalogue::own().kinds.values() {
+            let model = kind.shape.model.as_str();
+            assert!(kit.pieces.contains_key(model), "{model}");
+            for (offer, body) in (kind.offers.iter())
+                .flat_map(|offer| ["person.woman", "person.man"].map(|body| (offer, body)))
+            {
+                let name = clip(offer.movement, None);
+                let found = kit.clips[body].iter().any(|clip| clip.name() == name);
+                assert!(found, "{body} cannot {name}");
+            }
+        }
+    }
 
     #[test]
     fn an_archive_gives_its_files_back_and_a_cut_one_an_error() {

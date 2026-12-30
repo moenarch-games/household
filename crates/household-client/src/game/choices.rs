@@ -135,7 +135,7 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
             let mut then = job.clone();
             then.hours = hours;
             let counts = match hours {
-                Hours::Long => ", counts for them",
+                Hours::Long => " and supper, counts for them",
                 Hours::Short => ", counts against them",
                 Hours::Full => "",
             };
@@ -162,7 +162,15 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
         };
         let hours = format!("{}–{}", job.from / 60, job.leaves() / 60);
         let ask = Command::TakeJob { person: id, line };
-        let note = format!("{asks}, {hours}");
+        // Neighbours who are there already will get to know them.
+        let there = sim.state.people.values().find(|other| {
+            other.household != person.household
+                && other.job.as_ref().is_some_and(|job| job.line == line)
+        });
+        let with = there.map_or(String::new(), |other| {
+            format!(", {} works there", other.name)
+        });
+        let note = format!("{asks}, {hours}{with}");
         all.push((words::line(line).into(), note, Deed::Ask(ask)));
     }
     if person.job.is_some() {

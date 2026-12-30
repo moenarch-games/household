@@ -226,7 +226,7 @@ impl World {
                 self.buy_food(guest.household, worth);
                 if let Some(home) = self.state.households.get_mut(&host) {
                     home.money += worth;
-                    home.weeks[0].food -= worth;
+                    home.weeks[0].food = (home.weeks[0].food - worth).max(0);
                 }
             }
         }

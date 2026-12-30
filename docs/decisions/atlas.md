@@ -200,15 +200,15 @@ correction.
   what they may bring or why they will not come; the street panel says it again for whoever is
   expected, and what the last evening cost and brought. *Recommendation:* keep it. What a guest *thinks*
   of the house stays in words (Q25.i7).
-- **Q31.i9** Can one have guests every evening? *Interim:* yes, but a good evening is felt for a day,
-  and a second one before it has faded lifts nobody; whoever is not sociable would like an evening
-  off and says so. The wish for dinners with guests counts no two evenings running. *Recommendation:* keep it, as a reason for evenings off that depends on who lives
-  there.
+- **Q31.i9** Can one have guests every evening? *Interim:* yes, but a good evening is felt for a
+  day, and a second one before it has faded lifts nobody; whoever is not sociable would like an
+  evening off and says so. The wish for dinners with guests counts no two evenings running.
+  *Recommendation:* keep it, as a reason for evenings off that depends on who lives there.
 - **Q32.i9** What makes long work a life worth choosing? *Interim:* besides money: a day at which
   everything spoke for somebody sends them home content, long days teach more and short ones less,
-  whoever is up to their work is not bored there (at the buses: whoever comes rested), and
-  neighbours in the same line of work get to know each other there. *Recommendation:* keep it, and
-  leave work out of sight (Q17.i6).
+  and come with supper, whoever is up to their work is not bored there (at the buses: whoever comes
+  rested), and neighbours in the same line of work get to know each other there. *Recommendation:*
+  keep it, and leave work out of sight (Q17.i6).
 - **Q33.i9** By what is a way of living judged? *Interim:* by five goods that count alike: what the
   household owns, how its people feel, wishes met, warmth with the neighbours, skills. Scripted
   households with a single habit are ranked at each, in every home of the street and on seeds the

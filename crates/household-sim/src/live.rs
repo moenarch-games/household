@@ -12,7 +12,7 @@ use crate::person::{
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
-use crate::work::Job;
+use crate::work::{Hours, Job};
 use crate::world::{Event, World};
 
 /// Millimetres somebody walks in a step.
@@ -400,7 +400,10 @@ impl World {
         person.at = Whereabouts::Lot(home);
         person.spot = gate;
         person.facing = (0, -1000);
-        for (need, least) in [(Need::Food, 40), (Need::Toilet, 45)] {
+        // Whoever stays into the evening has had supper there as well.
+        let long = (person.job.as_ref()).is_some_and(|job| job.hours == Hours::Long);
+        let least = if long { (72, 65) } else { (40, 45) };
+        for (need, least) in [(Need::Food, least.0), (Need::Toilet, least.1)] {
             if person.needs.of(need) < least {
                 person.needs.set(need, least);
             }

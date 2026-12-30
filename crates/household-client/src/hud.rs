@@ -279,9 +279,6 @@ impl Hud {
                 ink(1.0),
             );
         }
-        if let Some(menu) = shown.menu {
-            hud.menu(menu, size);
-        }
         if shown.purse && shown.build.is_none() {
             hud.purse(shown, size);
         }
@@ -290,6 +287,10 @@ impl Hud {
         }
         if shown.files {
             hud.files(shown, size);
+        }
+        // A panel may have opened it, and must not hide it.
+        if let Some(menu) = shown.menu {
+            hud.menu(menu, size);
         }
         if shown.help {
             hud.help(size);

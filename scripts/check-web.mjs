@@ -257,6 +257,15 @@ try {
   console.log(`over the street: ${asks.menu.join(", ")}: ${asks.about.join("; ")}`);
   check("nothing says what an evening would be like", /, dinner /.test(asks.about[0]) && asks.about.every((said) => said));
   await picture("ask-over");
+  const comes = asks.about.slice(1).findIndex((said) => said.startsWith("$"));
+  if (comes >= 0) {
+    // The menu lies over the panel it came from: a click reaches it.
+    await press(`Choose(${comes})`);
+    await until("somebody asked over", (s) => s.notes.some((note) => / will come /.test(note)));
+    await picture("asked");
+    await press(/^AskOver\(/);
+    await until("whom to ask again", (s) => s.menu?.length > 0);
+  }
   await press("CloseMenu");
   await until("the menu gone", (s) => !s.menu);
   if (!(await state()).street) await press("Street");

@@ -40,7 +40,7 @@ and no way of living that suits everybody).
   household lets in unasked, send somebody over, or ask somebody for the evening and have dinner ready:
   it costs you food and time, and a dinner brings everybody at the table closer.
 - **Guests give something back** when the evening was good: a word where they work, if one of you is
-  in the same line; something they know, if one of you can learn it; or else their share of the
+  in the same line; something they know, if one of you is striving to learn it; or else their share of the
   dinner. The game says what an evening will cost and what each guest may bring before you ask, and
   what it did cost and bring once they have gone. Having the same people in every night brings
   little, so it matters who lives next door and who of yours is at home.

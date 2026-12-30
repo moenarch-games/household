@@ -228,9 +228,9 @@ impl Moment {
             Self::Overrun => (-4, 8),
             Self::Valued => (6, 24),
             Self::FriendNearby => (4, 25),
-            Self::GoodEvening => (6, 26),
+            Self::GoodEvening => (4, 26),
             Self::Helped => (4, 16),
-            Self::GoodDay => (6, 15),
+            Self::GoodDay => (8, 20),
         }
     }
 }

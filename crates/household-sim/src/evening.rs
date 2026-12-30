@@ -2,7 +2,7 @@
 //! asked, and what it did bring once they have gone.
 //!
 //! Whoever was well looked after gives something back in what they are good at: a word where they
-//! work, something they know, or else their share of what was on the table. So it depends on who
+//! work, something somebody there wants to learn from them, or else their share of what was on the table. So it depends on who
 //! lives next door, and on who is at home that evening, whom it is worth asking.
 
 use crate::catalogue::{Service, Skill};
@@ -61,7 +61,7 @@ pub const THANKS: i32 = 3;
 /// What a word at work does for somebody's standing, and more for each step of whoever says it.
 const WORD: (i16, i16) = (5, 2);
 /// Minutes of practice an evening's talk about something is worth.
-const LESSON: i32 = 30;
+const LESSON: i32 = 45;
 /// Hours before they come from which on a dinner is cooked for guests.
 pub(crate) const BEFORE: u64 = 2;
 /// Chance in what comes out of a pot.
@@ -131,10 +131,9 @@ impl World {
             }
         }
         let taught = all(Deed::Taught).filter_map(|(id, p)| {
-            let skill = self.lesson(guest, p)?;
+            let skill = (self.lesson(guest, p)).filter(|&skill| self.strives_for(p, skill))?;
             let ahead = guest.skill(skill) - p.skill(skill);
-            let wanted = self.strives_for(p, skill);
-            Some(((wanted, ahead, std::cmp::Reverse(id)), id, skill))
+            Some(((ahead, std::cmp::Reverse(id)), id, skill))
         });
         let taught = taught.max_by_key(|&(how, ..)| how);
         if let Some((_, to, skill)) = taught {

@@ -166,11 +166,11 @@ correction.
 - **Q29.i9** What does a household get out of having people over? *Interim:* whoever had a good
   evening gives one thing back. If somebody of the house is in the same line of work and not above
   them, a word there, worth more the higher the guest stands. Else three quarters of an hour of what
-  somebody of the house strives to learn and the guest knows better. Else half of what their
-  helping cost. What was given is remembered, and until that has faded the same guest only brings
-  that half. The dinner is owed for all the same (Q25.i7), so whoever is asked every evening soon
-  finds it too much. *Recommendation:* keep it: it makes who
-  lives next door and who is at home the question, and not how often one invites.
+  somebody of the house strives to learn and the guest knows better. Else half of what their helping
+  cost. What was given is remembered, and until that has faded the same guest only brings that half.
+  The dinner is owed for all the same (Q25.i7), so whoever is asked every evening soon finds it too
+  much. *Recommendation:* keep it: it makes who lives next door and who is at home the question, and
+  not how often one invites.
 - **Q30.i9** How much of that does the player see? *Interim:* all of it, in plain figures: the menu to
   ask somebody over says how good the dinner is likely to be, what each guest's helping costs, and
   what they may bring or why they will not come; the street panel says it again for whoever is

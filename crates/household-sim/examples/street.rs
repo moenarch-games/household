@@ -492,6 +492,57 @@ fn strangers(seed: u64) -> World {
     world
 }
 
+/// An evening with guests who were asked, as the household's book and what happens tell it.
+#[derive(Default)]
+struct Evening {
+    asked: usize,
+    came: u32,
+    food: i32,
+    cooked: u32,
+    /// How the visits were that ended.
+    went: Vec<i8>,
+    said: Vec<String>,
+}
+
+impl Evening {
+    fn begins(world: &World, home: HouseholdId) -> Self {
+        Self {
+            asked: world.expected(home, 3).count(),
+            food: world.state.households[&home].weeks[0].food,
+            ..Self::default()
+        }
+    }
+
+    fn note(&mut self, world: &World, home: HouseholdId, event: &Event) {
+        let ours = |id: &PersonId| world.person(*id).is_some_and(|p| p.household == home);
+        match event {
+            Event::CameOver { host, asked, .. } if *host == home && *asked => self.came += 1,
+            Event::WentHome { host, went, .. } if *host == home => self.went.push(*went),
+            Event::Done { person, what } if ours(person) => {
+                self.cooked += u32::from(matches!(what, Activity::Cook { .. }));
+            }
+            _ => {}
+        }
+    }
+
+    fn ends(&self, world: &World, home: HouseholdId) -> String {
+        let food = world.state.households[&home].weeks[0].food - self.food;
+        let moods: Vec<String> = (world.members(home))
+            .map(|(_, p)| format!("{} {}", p.name, p.mood()))
+            .collect();
+        format!(
+            "    evening of day {}: {} asked, {} came, cooked {} times for ${food}, visits {:?}, {}; {}\n",
+            world.day(),
+            self.asked,
+            self.came,
+            self.cooked,
+            self.went,
+            moods.join(", "),
+            self.said.join(", ")
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Run {
     plan: Plan,
@@ -541,6 +592,7 @@ fn play(run: Run) -> Result {
     let began = (wealth(&it.world), skills(&it.world));
     let mut mine = Mine::default();
     let mut mood = 0;
+    let mut evening = Evening::default();
     let mut counts: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut text = String::new();
     let mut homes = Vec::new();
@@ -575,7 +627,15 @@ fn play(run: Run) -> Result {
                     }
                 }
             }
+            let minute = it.world.minute();
+            if step % MINUTE == 0 && minute == 17 * 60 {
+                evening = Evening::begins(&it.world, home);
+            }
+            if step % MINUTE == 0 && minute == 23 * 60 + 30 && evening.came > 0 {
+                text += &evening.ends(&it.world, home);
+            }
             for event in it.world.take_events() {
+                evening.note(&it.world, home, &event);
                 let what = match event {
                     Event::CameOver { asked: true, .. } => "came as asked",
                     Event::CameOver { .. } => "dropped in",

@@ -23,6 +23,11 @@ What works today is described in the [README](../../README.md).
   models be in household or create special kits and push them to moenarch-games, if we are dealing with
   shared assets."
 
+- **D5.i11** (owner, 2026-12-30, on the separate `household-kit` once this game had its models here):
+  "I think the household items are so generic, we can let leave them in their own kit for now"
+- **D6.i11** (owner, 2026-12-30): "We don't need legacy support for past save states, during our
+  experimental development, do not concern yourself with previous states and migration and all that"
+
 That is all the owner has said about this game. What follows from it is written as questions.
 
 ### Applied from elsewhere

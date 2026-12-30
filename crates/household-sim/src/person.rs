@@ -380,7 +380,6 @@ pub struct Practice {
     /// The last day they did it.
     pub last: u32,
     /// How long they did on that day.
-    #[serde(default)]
     pub minutes: u16,
 }
 

@@ -49,8 +49,10 @@ pub const GRADES: usize = 4;
 pub const ENTRY: i32 = 20;
 /// Where one's standing begins, and begins again after a step up.
 pub const BEGINS: i16 = 35;
-/// Minutes of practice in a day of work that asks for a skill.
-const LEARNS: i32 = 60;
+/// Minutes of practice in a day of work that asks for a skill, by how long it is.
+const LEARNS: [i32; 3] = [35, 60, 90];
+/// How much has to speak for somebody on a day for them to go home content with it.
+const GOOD_DAY: i16 = 4;
 
 impl Line {
     pub const ALL: [Self; 4] = [Self::Archive, Self::Kitchen, Self::Signs, Self::Buses];
@@ -296,6 +298,7 @@ impl World {
         };
         let sum: i16 = job.marks.iter().map(|&(_, by)| i16::from(by)).sum();
         job.standing = (job.standing + sum).clamp(0, 100);
+        let good = sum >= GOOD_DAY;
         if job.standing == 100 && up {
             (job.grade, job.standing) = (job.grade + 1, BEGINS);
             person.feel(Moment::SteppedUp, None, now);
@@ -308,6 +311,9 @@ impl World {
             person.job = None;
             person.feel(Moment::SteppedDown, None, now);
             self.tell(Event::Dismissed(id));
+        }
+        if good {
+            person.feel(Moment::GoodDay, None, now);
         }
     }
 
@@ -324,8 +330,10 @@ impl World {
 
     /// What a day at work teaches.
     pub(crate) fn learn_at_work(&mut self, id: PersonId, person: &mut Person) {
-        if let Some(skill) = person.job.as_ref().and_then(|job| job.line.skill()) {
-            self.practise(id, person, skill, LEARNS);
+        let Some(job) = &person.job else { return };
+        let minutes = LEARNS[job.hours as usize];
+        if let Some(skill) = job.line.skill() {
+            self.practise(id, person, skill, minutes);
         }
     }
 

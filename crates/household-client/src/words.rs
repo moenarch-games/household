@@ -90,6 +90,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::Valued => "has something hanging next door",
         Moment::FriendNearby => "has a friend close by",
         Moment::GoodEvening => "had a good evening with guests",
+        Moment::GoodDay => "had a good day at work",
         Moment::Helped => "was done a good turn by a guest",
     }
 }

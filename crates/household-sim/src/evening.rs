@@ -61,7 +61,9 @@ pub const THANKS: i32 = 3;
 /// What a word at work does for somebody's standing, and more for each step of whoever says it.
 const WORD: (i16, i16) = (5, 2);
 /// Minutes of practice an evening's talk about something is worth.
-const LESSON: i32 = 60;
+const LESSON: i32 = 45;
+/// Hours before they come from which on a dinner is cooked for guests.
+pub(crate) const BEFORE: u64 = 2;
 /// Chance in what comes out of a pot.
 pub(crate) const LUCK: i32 = 12;
 /// Guests that are remembered of an evening.
@@ -92,16 +94,32 @@ impl World {
         Some(Likely {
             costs: GUEST_SHARE * fare.portion(),
             quality: ((good - LUCK).max(5), (good + LUCK).min(100)),
-            thanks: self.thanks(person, &ours, host),
+            thanks: self.thanks(guest, person, &ours, host),
         })
     }
 
-    /// How somebody would thank a household for an evening with those of it who were there.
-    fn thanks(&self, guest: &Person, there: &[PersonId], host: HouseholdId) -> Thanks {
-        let all = || (there.iter()).filter_map(|&id| Some((id, self.person(id)?)));
+    /// How somebody would thank a household for an evening with those of it who were there. As
+    /// long as one of them has fresh in mind what the guest did for them last, there is nothing
+    /// new to say or show: having the same people in every night brings little.
+    fn thanks(
+        &self,
+        by: PersonId,
+        guest: &Person,
+        there: &[PersonId],
+        host: HouseholdId,
+    ) -> Thanks {
+        let has = |person: &Person, deed: Deed| {
+            let feeling = person.feelings.get(&by);
+            feeling.is_some_and(|f| f.past.iter().any(|p| p.deed == deed && p.fresh > 0))
+        };
+        let all = |deed: Deed| {
+            (there.iter())
+                .filter_map(|&id| Some((id, self.person(id)?)))
+                .filter(move |(_, p)| !has(p, deed))
+        };
         // Somebody who has got on in the same work knows whom to speak to.
         if let Some(theirs) = &guest.job {
-            let helped = all().filter_map(|(id, p)| {
+            let helped = all(Deed::PutInAWord).filter_map(|(id, p)| {
                 let job = p.job.as_ref()?;
                 let same = job.line == theirs.line && job.grade <= theirs.grade;
                 (same && usize::from(job.grade) + 1 < GRADES).then_some((job.standing, id))
@@ -112,7 +130,7 @@ impl World {
                 return Thanks::Word { of, line, by };
             }
         }
-        let taught = all().filter_map(|(id, p)| {
+        let taught = all(Deed::Taught).filter_map(|(id, p)| {
             let skill = self.lesson(guest, p)?;
             let ahead = guest.skill(skill) - p.skill(skill);
             let wanted = self.strives_for(p, skill);
@@ -127,10 +145,10 @@ impl World {
         }
     }
 
-    /// Whether somebody who was asked for the evening is there, or will be within the hour.
+    /// Whether somebody who was asked for the evening is there, or will be soon.
     pub(crate) fn has_evening(&self, host: HouseholdId, lot: LotId) -> bool {
         let asked = |p: &Person| p.visit.is_some_and(|visit| visit.asked);
-        self.guests(lot).any(|(_, p)| asked(p)) || self.expected(host, 1).next().is_some()
+        self.guests(lot).any(|(_, p)| asked(p)) || self.expected(host, BEFORE).next().is_some()
     }
 
     /// Something was cooked for guests who were asked: what their helpings cost.
@@ -166,7 +184,7 @@ impl World {
         went: i32,
     ) -> bool {
         let thanks = (went >= THANKS && !there.is_empty()).then(|| {
-            let thanks = self.thanks(guest, there, host);
+            let thanks = self.thanks(id, guest, there, host);
             self.thank(id, guest, host, thanks);
             thanks
         });

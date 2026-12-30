@@ -2,7 +2,7 @@
 //! behind. An errand is chosen only when the one before it is over, from how the home is then.
 
 use crate::catalogue::{Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Whence};
-use crate::evening::LUCK;
+use crate::evening::{BEFORE, LUCK};
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
 use crate::person::{
@@ -465,13 +465,13 @@ impl World {
             + 1
     }
 
-    /// Guests who have had nothing yet, and those who will be there within the hour.
+    /// Guests who have had nothing yet, and those who will be there soon.
     pub(crate) fn to_feed(&self, host: HouseholdId, home: LotId) -> i32 {
         let hungry = |person: &Person| {
             person.needs.of(Need::Food) < 88 && person.visit.is_some_and(|visit| visit.fed == 0)
         };
         let here = self.guests(home).filter(|(_, person)| hungry(person));
-        (here.count() + self.expected(host, 1).count()) as i32
+        (here.count() + self.expected(host, BEFORE).count()) as i32
     }
 
     /// Whether everybody of the household sits in this room over a meal, one of them being taken

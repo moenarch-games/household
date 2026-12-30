@@ -16,9 +16,9 @@ What works today is described in the [README](../../README.md).
 - **D2.i6** (owner, 2026-12-26, for all the new games): "continue developing my new games, use
   subagents. Focus on coherent and nice game mechanics, not so much on graphics here"
 
-- **D3.i9** (owner, 2026-12-30): "Introduce some more assets and possibilities to this game."
+- **D3.i10** (owner, 2026-12-30): "Introduce some more assets and possibilities to this game."
 
-- **D4.i9** (owner, 2026-12-30; answers Q12, in place of A2's place for the models): "I think we
+- **D4.i10** (owner, 2026-12-30; answers Q12, in place of A2's place for the models): "I think we
   shouldn't commit models to asset-tooling anymore, because it will bloat the repo. We should let the
   models be in household or create special kits and push them to moenarch-games, if we are dealing with
   shared assets."
@@ -47,8 +47,8 @@ correction.
   a table of guests. They use what is there (skills, furniture as data, several people at one thing)
   and are more fun with others watching, which is what servers are for. *A first piece, as a proposal
   (2026-12-26):* what somebody paints can hang in the home, signed and as good as the painter, and
-  with one of the player's own pictures as its motif. See Q22.i6. *Since 2026-12-30* (after D3.i9, which
-  leaves open what comes first) there are first forms of all three: Q29.i9, Q30.i9 and Q31.i9.
+  with one of the player's own pictures as its motif. See Q22.i6. *Since 2026-12-30* (after D3.i10, which
+  leaves open what comes first) there are first forms of all three: Q29.i10, Q30.i10 and Q31.i10.
 - **Q3** What may players import, and in what form? *Interim:* pictures (JPEG or PNG), for a wall or a
   rug, cropped to 4:3 and made small, twelve a household; and whole homes as one file. Furniture is
   data already, but only the game's own catalogue is read. *Recommendation:* furniture next, as one
@@ -173,17 +173,17 @@ correction.
   evenings, and three things of one's own hanging in other homes; and being close to somebody may be
   about a neighbour. They cannot be met with the door shut. *Recommendation:* keep them, and let a
   household on its own be offered none of them.
-- **Q29.i9** What does a garden ask and give? *Interim:* a vegetable bed is sown, wants water about once
+- **Q29.i10** What does a garden ask and give? *Interim:* a vegetable bed is sown, wants water about once
   a day and can be picked after four or five days; an apple tree bears once in about a week. Three days
   without water, or left ripe for longer, and it is lost. A harvest goes into the household's larder and
   makes dinners cheaper and better; it cannot be sold, does not spoil there, and there are no seasons
   and no weather. *Recommendation:* let a harvest be given to a neighbour next, as made things are
   (Q26.i7), and add rain before seasons.
-- **Q30.i9** What does music do to a home? *Interim:* whoever is in the room hears it. Played well it
+- **Q30.i10** What does music do to a home? *Interim:* whoever is in the room hears it. Played well it
   gives joy and company, draws people who only while their time away, counts for guests, and is
   remembered; a beginner grates on the others. *Recommendation:* two or three who practise together as a
   band next, playing for the street on a day that is announced; on a server that is a reason to meet.
-- **Q31.i9** What may people build for their home? *Interim:* stools and wall shelves, as good as their
+- **Q31.i10** What may people build for their home? *Interim:* stools and wall shelves, as good as their
   maker, put up by themselves where there is room; two of each by their own will, as many as the player
   asks for. *Recommendation:* a few larger pieces that take several days and more than one person,
   chosen by the player beforehand, and only then things that change what a room is for.

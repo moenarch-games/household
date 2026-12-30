@@ -15,10 +15,10 @@ Three things are meant to set it apart, in the owner's words: you "can do more c
 
 ## Status
 
-Four milestones so far: *A day at home* (one home and its three people through days and nights),
+Five milestones so far: *A day at home* (one home and its three people through days and nights),
 *Lives that go somewhere* (what the days add up to over weeks), *Neighbours* (a street of four
-homes whose people have to do with each other) and *Things they make together* (a garden, music and a
-workshop).
+homes whose people have to do with each other), *Things they make together* (a garden, music and a
+workshop) and *Whom they belong to* (circles, house rules and what the others think).
 
 - **They live by themselves.** Ines, Teo and Marlo cook, eat, sleep, wash, read, watch, talk, quarrel
   and go to work, by their needs, their traits and how they get on. What they do, why, what comes next
@@ -36,9 +36,15 @@ workshop).
 - **They furnish the home themselves.** At the workbench they build stools and shelves, as good as
   whoever built them, to keep, to sell, or to give away like a painting. At the writing desk whoever
   has read a lot writes for the paper.
-- **Everybody wants something**: to cook really well, to be head of the archive, a fine room of their
-  own, good things of their own making around them, to be listened to when they play, good dinners with
-  everybody, or to be close to somebody. It takes
+- **Nobody lives for themselves.** What the others think of somebody matters as much as food: at home
+  first, then in the circles they go to, the neighbours' round, a choir, a garden club, a football team.
+  Whoever belongs nowhere sleeps badly and enjoys little. A circle meets once a week and counts on them;
+  whoever stays away is talked about, and at last not wanted. There is always a way back.
+- **A home has rules**, if you want it to: quiet after ten, everybody to dinner, clear up. Most keep to
+  them; a careless night owl does not, and feels it.
+- **Everybody wants something**: to be one of them, to be well thought of on the street, to be listened
+  to when they play, good things of their own making around them, good dinners with everybody, a fine
+  room of their own, or to be close to somebody. Work and skill are ways to it and not the wish. It takes
   weeks, and the wishes of three people under one roof get in each other's way. Whoever gets nowhere
   loses heart; whoever gets there has it for good, and wants something else.
 - **Work has a course.** Seven lines of work ask for different skills. Who comes on time, rested, in
@@ -91,8 +97,8 @@ no furniture of your own.
 | Middle drag, wheel | turn it, come closer |
 | `Space`, `1` `2` `3` | stop the time, or how fast it passes |
 | `Tab` | the next person |
-| *Their life* on a slip | their wish, work, skills, and who gets on with whom and why |
-| the money at the top | the household's book: wages, bills, debts, what is eaten and what is in the larder |
+| *Their life* on a slip | their wish, work, how they stand at home and in their circles, skills, and who gets on with whom and why |
+| the money at the top | the household's book: wages, bills, debts, what is eaten, what is in the larder, and the house rules |
 | *Street* | who lives next door and what they think of you, who may come in unasked; ask somebody over, go over, look in; answer what is offered and fetch back what is lent |
 | something they made | with somebody of yours selected: give, lend or sell it to a neighbour who is with you |
 | somebody who plays | with somebody of yours selected: sit down and listen |

@@ -28,6 +28,24 @@ What works today is described in the [README](../../README.md).
 - **D6.i11** (owner, 2026-12-30): "We don't need legacy support for past save states, during our
   experimental development, do not concern yourself with previous states and migration and all that"
 
+What people need and live for (owner, 2026-12-31, in one conversation):
+
+- **D7.i12** Something like Maslow's pyramid in its general idea, but tuned to the game and with a more
+  reasonable order: Maslow is "too centered on the individual" and does not take conformity into
+  account. "In a world where you can get kicked out your tribe, conforming to your people is as important
+  as having access to food and shelter." People aspire "to build a family, to be part of groups, to be
+  recognized and so on". "I don't think that having work as a passion makes sense": career, art and
+  science are no drives of their own.
+- **D8.i12** Whom one belongs to: "Primarily it is always your immediate family, then simply the social
+  circles you dwell in". The street is one of the groups one can join, or not.
+- **D9.i12** Where rules come from: the player sets those of the family; a circle has one or two from its
+  purpose, and the rest come from who is in it.
+- **D10.i12** How far exclusion goes: it eats into everything else (sleep, joy, work), and there is a way
+  back. Nobody is lost for good.
+- **D11.i12** Family (answers part of Q14): partners and relatives, and children who grow up. "I think we
+  should go with B for now, C can come later", C being whole generations with ageing and death.
+- **D12.i12** "lets start already and not make the mechanics too complicated"
+
 That is all the owner has said about this game. What follows from it is written as questions.
 
 ### Applied from elsewhere
@@ -192,3 +210,10 @@ correction.
   maker, put up by themselves where there is room; two of each by their own will, as many as the player
   asks for. *Recommendation:* a few larger pieces that take several days and more than one person,
   chosen by the player beforehand, and only then things that change what a room is for.
+- **Q32.i12** What do belonging and conformity look like in play? *Interim* (after D7.i12 to D10.i12): how
+  somebody stands is what the others think of them, with no score of its own. Four circles meet once a
+  week out of sight, and expect one to come; the more orderly their members, the less they forgive. A
+  home can have three rules. The household stands for the family until there are families. Whoever
+  feels their place slipping tries harder to do what is expected. *Recommendation:* families next
+  (D11.i12), then a meeting that is seen, such as the choir singing in somebody's living room, before
+  any more circles or rules.

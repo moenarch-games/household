@@ -174,11 +174,10 @@ fn good_days_and_skill_lead_a_step_up_and_bad_ones_down() {
 fn a_wish_comes_true_and_another_follows() {
     let mut it = lives();
     let marlo = it.marlo;
-    let level = it.person(marlo).skill(Skill::Painting);
-    let wish = Wish::Skill(Skill::Painting, level as u8 + 1);
-    let now = it.world.state.step;
-    it.person(marlo).wish = Some(Wished::new(wish, now));
-    it.person(marlo).train(Skill::Painting, level + 1, 0);
+    let (wish, now) = (Wish::Table, it.world.state.step);
+    let mut wished = Wished::new(wish, now);
+    wished.count = household_sim::wish::DINNERS;
+    it.person(marlo).wish = Some(wished);
     let events = it.run(HOUR + 1);
     assert!(events.iter().any(|event| {
         matches!(event, Event::Fulfilled { person, wish: got } if *person == marlo && *got == wish)

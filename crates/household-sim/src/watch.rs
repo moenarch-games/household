@@ -80,6 +80,9 @@ pub fn pastime(world: &World, person: &Person) -> &'static str {
     if person.is_at_work() {
         return "at work";
     }
+    if person.is_away() {
+        return "with a circle";
+    }
     if person.lot().is_none() {
         return "walking";
     }
@@ -105,7 +108,9 @@ pub fn pastime(world: &World, person: &Person) -> &'static str {
         Activity::Listen { .. } => "listening",
         Activity::Linger if person.heeds.is_some() => "talking",
         Activity::Linger | Activity::Go { .. } | Activity::Drop => "idle",
-        Activity::Work | Activity::Visit { .. } | Activity::GoHome => "walking",
+        Activity::Work | Activity::Visit { .. } | Activity::Meet { .. } | Activity::GoHome => {
+            "walking"
+        }
         Activity::Use { object, offer } => {
             let lot = person.lot();
             let offer = lot.and_then(|lot| world.offer(lot, Some((object, offer))));
@@ -140,6 +145,7 @@ pub fn word(world: &World, what: &Activity) -> String {
         Activity::Work => "go to work".into(),
         Activity::Visit { .. } => "go next door".into(),
         Activity::GoHome => "go home".into(),
+        Activity::Meet { circle } => format!("meet {circle:?}"),
         Activity::Go { .. } => "go".into(),
         Activity::Drop => "sleep on the floor".into(),
         Activity::Linger => "linger".into(),
@@ -296,6 +302,8 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Kept { .. }
         | Event::Harvested { .. }
         | Event::Withered { .. }
+        | Event::BrokeRule { .. }
+        | Event::CastOut { .. }
         | Event::Taken { .. } => {}
     }
 }

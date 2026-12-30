@@ -93,6 +93,7 @@ impl World {
             9 => self.forget_favours(),
             10 => self.ask_by_themselves(),
             11 => self.furnish_by_themselves(),
+            12 => self.join_by_themselves(),
             _ => {}
         }
         self.hour_of_things();
@@ -438,7 +439,7 @@ impl World {
                 && first.is_none_or(|task| {
                     let private = world.offer(lot, task.errand().and_then(|e| e.offer));
                     task.by.is_none()
-                        && !matches!(task.why, Why::Duty | Why::Late)
+                        && !matches!(task.why, Why::Duty | Why::Late | Why::Expected)
                         && !matches!(task.what, Activity::Eat { .. })
                         && !private.is_some_and(|(_, offer)| offer.private)
                 })

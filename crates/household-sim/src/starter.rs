@@ -2,6 +2,7 @@
 
 use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill};
+use crate::circle::Circle;
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{HouseholdId, Lot, LotId};
 use crate::person::{Look, Person, PersonId, Trait};
@@ -117,7 +118,8 @@ fn people(household: HouseholdId) -> Vec<Person> {
     ines.train(Skill::Learning, 38, 0);
     ines.train(Skill::Cooking, 15, 0);
     ines.job = Some(Job::new(Line::Archive, 1));
-    ines.wish = Some(Wished::new(Wish::Post(Line::Archive, 2), 0));
+    ines.circles.insert(Circle::Garden);
+    ines.wish = Some(Wished::new(Wish::Belong(Circle::Garden), 0));
     let mut teo = Person::new(
         "Teo",
         household,
@@ -136,7 +138,8 @@ fn people(household: HouseholdId) -> Vec<Person> {
     teo.train(Skill::Cooking, 30, 0);
     teo.train(Skill::Music, 34, 0);
     teo.job = Some(Job::new(Line::Buses, 1));
-    teo.wish = Some(Wished::new(Wish::Post(Line::Kitchen, 1), 0));
+    teo.circles.extend([Circle::Street, Circle::Choir]);
+    teo.wish = Some(Wished::new(Wish::Regard, 0));
     let mut marlo = Person::new(
         "Marlo",
         household,

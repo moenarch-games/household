@@ -4,6 +4,7 @@
 //! `cargo run -p household-sim --example homes`
 
 use household_sim::catalogue::Skill;
+use household_sim::circle::{Circle, Rule};
 use household_sim::grid::Along::{X, Y};
 use household_sim::grid::{Along, Cell, Turn};
 use household_sim::home::{HouseholdId, Lot};
@@ -243,6 +244,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             nora.train(Skill::Learning, 58, 0);
             nora.train(Skill::Cooking, 18, 0);
             nora.train(Skill::Music, 46, 0);
+            nora.circles.insert(Circle::Choir);
             nora.job = Some(Job::new(Line::Archive, 2));
             let mut emil = somebody(
                 "Emil",
@@ -258,6 +260,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             emil.train(Skill::Cooking, 56, 0);
             emil.train(Skill::Learning, 20, 0);
             emil.train(Skill::Gardening, 32, 0);
+            emil.circles.extend([Circle::Street, Circle::Garden]);
             (vec![nora, emil], 45)
         }
         "workshop" => {
@@ -287,6 +290,8 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             );
             sami.train(Skill::Cooking, 24, 0);
             sami.train(Skill::Woodwork, 38, 0);
+            juna.circles.insert(Circle::Street);
+            sami.circles.insert(Circle::Football);
             sami.job = Some(Job::new(Line::Buses, 2));
             (vec![juna, sami], 35)
         }
@@ -303,6 +308,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
                 &[Trait::Sociable, Trait::EarlyRiser],
             );
             ruben.train(Skill::Cooking, 22, 0);
+            ruben.circles.extend([Circle::Street, Circle::Football]);
             ruben.job = Some(Job::new(Line::Buses, 1));
             (vec![ruben], 0)
         }
@@ -343,6 +349,9 @@ fn build(plan: &Plan) -> String {
     }
     if let Some(home) = world.state.households.get_mut(&household) {
         (home.money, home.welcome) = (plan.money, plan.welcome);
+        if plan.file == "narrow" {
+            home.rules.extend([Rule::Quiet, Rule::Dishes]);
+        }
     }
     let (all, liking) = people(plan.file, household);
     let ids: Vec<PersonId> = (all.into_iter())

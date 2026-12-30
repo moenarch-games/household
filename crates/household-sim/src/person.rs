@@ -1,6 +1,7 @@
 //! Somebody: what they need, what they are like, how they feel and whom they like.
 
 use crate::catalogue::{Key, Need, Prop, Service, Skill};
+use crate::circle::Circle;
 use crate::grid::{Spot, Turn};
 use crate::home::{HouseholdId, LotId, ObjectId, ids, pairs};
 use crate::street::{Asked, Visit};
@@ -8,7 +9,7 @@ use crate::task::Task;
 use crate::wish::{Met, Wished};
 use crate::work::Job;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 ids!(PersonId);
 
@@ -185,6 +186,8 @@ pub enum Moment {
     Heard,
     /// They brought in what they had grown.
     Harvested,
+    /// A circle wants them no more.
+    CastOut,
 }
 
 impl Moment {
@@ -228,6 +231,7 @@ impl Moment {
             Self::FriendNearby => (4, 25),
             Self::Heard => (7, 12),
             Self::Harvested => (6, 14),
+            Self::CastOut => (-14, 96),
         }
     }
 }
@@ -351,6 +355,11 @@ pub enum Deed {
     PlayedBadly,
     /// Danced, played music or a game with them.
     PlayedTogether,
+    /// Was there when a circle of theirs met, or was not.
+    MetInCircle,
+    StayedAway,
+    /// Did not keep to a rule of the home.
+    BrokeRule,
 }
 
 impl Deed {
@@ -368,6 +377,7 @@ impl Deed {
                 | Self::LentSomething
                 | Self::PlayedWell
                 | Self::PlayedTogether
+                | Self::MetInCircle
         )
     }
 }
@@ -416,6 +426,12 @@ pub enum Whereabouts {
     Work { home: LotId, until: u64 },
     /// Between two homes, until this step.
     Street { to: LotId, until: u64 },
+    /// Where a circle of theirs meets, until this step, then back at the lot.
+    Circle {
+        home: LotId,
+        circle: Circle,
+        until: u64,
+    },
 }
 
 /// See the module.
@@ -457,6 +473,10 @@ pub struct Person {
     pub visit: Option<Visit>,
     /// The evening they have said they will come to.
     pub asked: Option<Asked>,
+    /// What they are part of besides their home.
+    pub circles: BTreeSet<Circle>,
+    /// How far they belong somewhere, from 0 to 100, as it was at the last full hour.
+    pub belongs: i16,
 }
 
 /// Something to leave alone for a while.
@@ -498,6 +518,8 @@ impl Person {
             bed: None,
             visit: None,
             asked: None,
+            circles: BTreeSet::new(),
+            belongs: 50,
         }
     }
 
@@ -511,13 +533,24 @@ impl Person {
     pub fn lot(&self) -> Option<LotId> {
         match self.at {
             Whereabouts::Lot(lot) => Some(lot),
-            Whereabouts::Work { .. } | Whereabouts::Street { .. } => None,
+            Whereabouts::Work { .. } | Whereabouts::Street { .. } | Whereabouts::Circle { .. } => {
+                None
+            }
         }
     }
 
     #[must_use]
     pub const fn is_at_work(&self) -> bool {
         matches!(self.at, Whereabouts::Work { .. })
+    }
+
+    /// Whether they are among others out of sight, at work or with a circle.
+    #[must_use]
+    pub const fn is_away(&self) -> bool {
+        matches!(
+            self.at,
+            Whereabouts::Work { .. } | Whereabouts::Circle { .. }
+        )
     }
 
     #[must_use]
@@ -557,6 +590,19 @@ impl Person {
         self.liking(other) >= HELPS
     }
 
+    /// Holds it against somebody that they do not keep to a rule. What is fully held against them
+    /// already does not get worse by the next time.
+    pub(crate) fn mind_rule(&mut self, other: PersonId) {
+        let past = self.feelings.get(&other).map_or(&[][..], |f| &f.past);
+        let held = past
+            .iter()
+            .find(|past| past.deed == Deed::BrokeRule)
+            .map_or(0, |past| past.weight);
+        if held > -WEIGHS.0 {
+            self.remember(other, -2, Deed::BrokeRule);
+        }
+    }
+
     /// Thinks better or worse of somebody for something they did.
     pub fn remember(&mut self, other: PersonId, by: i32, deed: Deed) {
         self.like(other, by, 0);
@@ -582,8 +628,8 @@ impl Person {
         });
     }
 
-    /// How they are, from 0 to 100: how their needs stand, the worst counting most, and what they
-    /// have been through.
+    /// How they are, from 0 to 100: how their needs stand, the worst counting most, whether they
+    /// belong somewhere, and what they have been through. A full stomach alone makes nobody happy.
     #[must_use]
     pub fn mood(&self) -> i32 {
         let all = Need::ALL.map(|need| self.needs.of(need));
@@ -594,7 +640,8 @@ impl Person {
         // Somebody whose needs are met decently is content, not blissful. What they have made of
         // their life stays with them.
         let lasting = 3 * (self.met.len() as i32).min(4);
-        ((average * 3 + worst * 2) * 4 / 25 + felt + lasting).clamp(0, 100)
+        let belongs = ((i32::from(self.belongs) - 45) / 3).clamp(-12, 12);
+        ((average * 3 + worst * 2) * 7 / 50 + belongs + felt + lasting).clamp(0, 100)
     }
 
     pub fn face(&mut self, turn: Turn) {

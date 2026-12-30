@@ -379,13 +379,14 @@ impl World {
             .filter(|(_, host)| host.lot() == lot)
             .map(|(id, _)| id)
             .collect();
-        // Whoever has given something back does not owe the dinner any more.
+        // Whoever has given something back owes less for the dinner. It is forgotten in two days,
+        // so that whoever is asked every evening does not come for long.
         let quits = visit.asked && self.end_evening(id, person, visit.host, &there, went);
         let dinner = i32::from(fed >= 2) + i32::from(fed >= 3);
         self.favour(
             person.household,
             visit.host,
-            1 + if quits { 0 } else { dinner },
+            1 + if quits { dinner.min(1) } else { dinner },
         );
         for (other, host) in self.state.people.iter_mut() {
             if host.household != visit.host || host.lot() != lot {

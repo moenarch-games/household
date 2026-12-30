@@ -1435,6 +1435,7 @@ impl World {
         practice.last = today;
         let level = i32::from(practice.level) / 100;
         if level / 10 > before / 1000 {
+            person.feel(Moment::Better, None, self.state.step);
             self.tell(Event::Better {
                 person: id,
                 skill,

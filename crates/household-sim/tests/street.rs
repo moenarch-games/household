@@ -491,8 +491,8 @@ fn a_guest_gives_back_what_they_are_good_at() {
     let knows =
         (it.world.members(it.home)).map(|(_, p)| p.skills.get(&skill).map_or(0, |s| s.level));
     assert!(knows.zip(knew).any(|(now, before)| now > before + 50));
-    // The dinner is not owed for any more, only the evening.
-    assert!(it.world.owes(it.workshop, it.home) <= 1);
+    // The dinner is owed for the less.
+    assert!(it.world.owes(it.workshop, it.home) <= 2);
 }
 
 #[test]

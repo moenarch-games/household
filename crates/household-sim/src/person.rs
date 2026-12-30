@@ -185,6 +185,8 @@ pub enum Moment {
     GoodEvening,
     /// Everything spoke for them on a day at work.
     GoodDay,
+    /// They have become a good deal better at something.
+    Better,
     /// Somebody put in a word for them or showed them something, in return for an evening.
     Helped,
 }
@@ -229,7 +231,8 @@ impl Moment {
             Self::Valued => (6, 24),
             Self::FriendNearby => (4, 25),
             Self::GoodEvening => (4, 26),
-            Self::Helped => (4, 16),
+            Self::Helped => (2, 12),
+            Self::Better => (7, 40),
             Self::GoodDay => (8, 20),
         }
     }

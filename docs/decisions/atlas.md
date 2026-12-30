@@ -168,7 +168,8 @@ correction.
   them, a word there, worth more the higher the guest stands. Else three quarters of an hour of what
   somebody of the house strives to learn and the guest knows better. Else their share of the dinner.
   What was given is remembered, and until that has faded the same guest only brings a share. A dinner
-  that was given something back for is hardly owed for. *Recommendation:* keep it: it makes who
+  that was given something back for is forgotten in two days, so whoever is asked every evening soon
+  finds it too much. *Recommendation:* keep it: it makes who
   lives next door and who is at home the question, and not how often one invites.
 - **Q30.i9** How much of that does the player see? *Interim:* all of it, in plain figures: the menu to
   ask somebody over says how good the dinner is likely to be, what each guest's helping costs, and

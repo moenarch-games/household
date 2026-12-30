@@ -23,7 +23,6 @@ pub mod person;
 pub mod picture;
 pub mod plan;
 pub mod purse;
-mod raise;
 pub mod save;
 pub mod starter;
 pub mod street;

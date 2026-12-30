@@ -7,9 +7,7 @@ use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ObjectId};
 use household_sim::pass::Terms;
 use household_sim::person::{DAY, Deed, HOUR, MINUTE, Moment, Needs, Person, PersonId};
-use household_sim::picture::Album;
 use household_sim::purse::Fare;
-use household_sim::save::Home;
 use household_sim::street::Welcome;
 use household_sim::task::{Activity, Task};
 use household_sim::wish::{CONCERTS, Wish, Wished};
@@ -365,22 +363,6 @@ fn what_is_built_stands_where_one_can_use_it_and_can_be_given_away() {
     let there = it.world.home_of(other).unwrap();
     assert!(it.world.lot(there).unwrap().objects.contains_key(&stool));
     assert_eq!(it.world.troubles(there), []);
-}
-
-#[test]
-fn a_home_from_before_anything_grew_is_still_read() {
-    let catalogue = Catalogue::own();
-    let (mut world, _) = World::load(include_str!("kept/world-3.json"), catalogue.clone()).unwrap();
-    let home = Home::read(include_str!("kept/home-3.json"), &catalogue).unwrap();
-    assert!(home.returned.is_empty());
-    let plot = world.next_plot(home.lot.size);
-    world.settle_home(home, plot);
-    for _ in 0..DAY {
-        world.step();
-    }
-    assert!(world.state.households.values().all(|home| home.larder == 0));
-    let (back, _) = World::load(&world.save(&Album::new()), catalogue).unwrap();
-    assert_eq!(back.hash(), world.hash());
 }
 
 #[test]

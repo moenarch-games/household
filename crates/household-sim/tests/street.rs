@@ -439,26 +439,3 @@ fn a_street_is_saved_and_goes_on_alike() {
     }
     assert_eq!(one.world.hash(), other.hash());
 }
-
-#[test]
-fn homes_of_the_last_version_are_still_read() {
-    let catalogue = Catalogue::own();
-    let (mut world, _) = World::load(include_str!("kept/world-2.json"), catalogue.clone()).unwrap();
-    // What was remembered then is remembered now.
-    let past = world.state.people.values();
-    let past = past.flat_map(|p| p.feelings.values().map(|f| f.past.len()));
-    assert!(past.sum::<usize>() > 0);
-    let home = Home::read(include_str!("kept/home-2.json"), &catalogue).unwrap();
-    let plot = world.next_plot(home.lot.size);
-    world.settle_home(home, plot);
-    assert_eq!(world.state.households.len(), 2);
-    let mut visits = 0;
-    for _ in 0..5 * DAY {
-        world.step();
-        let events = world.take_events();
-        visits += (events.iter())
-            .filter(|event| matches!(event, Event::CameOver { .. }))
-            .count();
-    }
-    assert!(visits > 0, "and they get to know each other");
-}

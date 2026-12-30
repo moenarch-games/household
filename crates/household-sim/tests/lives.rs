@@ -4,10 +4,9 @@ use household_sim::build::Build;
 use household_sim::catalogue::{Need, Skill};
 use household_sim::grid::{Cell, Turn};
 use household_sim::home::{HouseholdId, LotId, Made, ObjectId};
-use household_sim::person::{DAY, Deed, HOUR, MINUTE, Moment, PersonId};
+use household_sim::person::{DAY, Deed, HOUR, Moment, PersonId};
 use household_sim::picture::Album;
 use household_sim::purse::{BILLS, Fare};
-use household_sim::save::Home;
 use household_sim::task::{Activity, Manner};
 use household_sim::wish::{Wish, Wished};
 use household_sim::work::{BEGINS, Hours, Line};
@@ -385,35 +384,6 @@ fn what_is_eaten_is_remembered() {
         past.map(|past| past.deed).collect()
     };
     assert!(!deeds(&fine).is_empty());
-}
-
-#[test]
-fn a_home_from_before_all_this_is_still_read() {
-    let catalogue = Catalogue::own();
-    let (mut world, _) = World::load(include_str!("kept/world-1.json"), catalogue.clone()).unwrap();
-    assert_eq!(world.state.people.len(), 3);
-    let jobs = world.state.people.values().filter_map(|p| p.job.as_ref());
-    let jobs: Vec<Line> = jobs.map(|job| job.line).collect();
-    assert_eq!(jobs, [Line::Archive, Line::Buses]);
-    for _ in 0..2 * DAY {
-        world.step();
-    }
-    assert!(
-        world
-            .state
-            .people
-            .values()
-            .all(|person| person.wish.is_some())
-    );
-
-    let home = Home::read(include_str!("kept/home-1.json"), &catalogue).unwrap();
-    let mut other = starter::start(8, ME, catalogue);
-    let (household, lot) = other.settle_home(home, (20_000, 0));
-    assert_eq!(other.members(household).count(), 3);
-    assert_eq!(other.troubles(lot), []);
-    for _ in 0..10 * MINUTE {
-        other.step();
-    }
 }
 
 #[test]

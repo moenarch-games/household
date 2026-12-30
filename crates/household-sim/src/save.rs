@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
-/// The version this game writes. Older ones are brought up to it, see [`crate::raise`].
+/// The version this game writes, and the only one it reads: raise it when the state changes.
 pub const VERSION: u32 = 4;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
@@ -87,7 +87,7 @@ pub struct Home {
     pub returned: Vec<String>,
 }
 
-/// Reads a file of a format, whatever version of this game wrote it.
+/// Reads a file of a format, if this version of the game wrote it.
 fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
     if text.len() > LONGEST {
         return Err("the file is too long".into());
@@ -99,23 +99,10 @@ fn open<T: DeserializeOwned>(text: &str, format: &str) -> Result<T, String> {
             head.format
         ));
     }
-    match head.version {
-        VERSION => serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}")),
-        older @ 1..VERSION => {
-            let mut file =
-                serde_json::from_str(text).map_err(|_| "this is no file of this game")?;
-            if older <= 1 {
-                crate::raise::from_1(&mut file);
-            }
-            if older <= 2 {
-                crate::raise::from_2(&mut file);
-            }
-            crate::raise::from_3(&mut file);
-            serde_json::from_value(file).map_err(|e| format!("the file is damaged: {e}"))
-        }
-        0 => Err("the file is of a version that was never written".into()),
-        _ => Err("the file was written by a newer game".into()),
+    if head.version != VERSION {
+        return Err("another version of the game wrote it".into());
     }
+    serde_json::from_str(text).map_err(|e| format!("the file is damaged: {e}"))
 }
 
 fn wrap<'a>(metas: impl Iterator<Item = &'a PictureMeta>, album: &Album) -> Vec<Picture> {

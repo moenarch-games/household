@@ -419,13 +419,10 @@ fn files_that_are_not_right_are_refused() {
             .map(|_| ())
             .unwrap_err()
     };
-    let of = |version: u32| {
-        let now = format!("\"version\":{VERSION}");
-        assert!(text.contains(&now));
-        text.replacen(&now, &format!("\"version\":{version}"), 1)
-    };
-    assert!(load(&of(0)).contains("never written"));
-    assert!(load(&of(VERSION + 1)).contains("newer"));
+    let now = format!("\"version\":{VERSION}");
+    assert!(text.contains(&now));
+    let other = text.replacen(&now, &format!("\"version\":{}", VERSION - 1), 1);
+    assert!(load(&other).contains("another version"));
     assert!(load(&text[..text.len() / 2]).contains("no file"));
     assert!(load("{}").contains("no file"));
     assert!(load(&text.replace("\"size\":[16,13]", "\"size\":[16000,13]")).contains("damaged"));

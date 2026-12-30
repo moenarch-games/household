@@ -269,8 +269,14 @@ fn whoever_is_asked_comes_and_eats_with_them() {
     let past = &it.world.state.people[&juna].feelings;
     let ate = (past.values()).any(|f| f.past.iter().any(|past| past.deed == Deed::AteTogether));
     assert!(ate, "they ate together: {past:#?}");
-    // A dinner is owed for.
-    assert!(it.world.owes(it.workshop, it.home) >= 2);
+    // A dinner is given back for, or else it is owed for.
+    let held = it.world.state.households[&it.home].held.as_ref().unwrap();
+    assert!(
+        held.food > 0 && held.quality > 0 && held.sat.len() == 1,
+        "{held:?}"
+    );
+    let owes = if held.sat[0].thanks.is_some() { 1 } else { 2 };
+    assert!(it.world.owes(it.workshop, it.home) >= owes);
 }
 
 #[test]

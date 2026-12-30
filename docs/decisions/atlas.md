@@ -177,8 +177,8 @@ correction.
   expected, and what the last evening cost and brought. *Recommendation:* keep it. What a guest *thinks*
   of the house stays in words (Q25.i7).
 - **Q31.i9** Can one have guests every evening? *Interim:* yes, but a good evening is felt for a day,
-  and a second one before it has faded lifts nobody; whoever is not sociable would then rather have
-  had their peace. *Recommendation:* keep it, as a reason for evenings off that depends on who lives
+  and a second one before it has faded lifts nobody; whoever is not sociable would like an evening
+  off and says so. The wish for dinners with guests counts no two evenings running. *Recommendation:* keep it, as a reason for evenings off that depends on who lives
   there.
 - **Q32.i9** What makes long work a life worth choosing? *Interim:* besides money: a day at which
   everything spoke for somebody sends them home content, long days teach more and short ones less,

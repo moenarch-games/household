@@ -401,7 +401,7 @@ impl World {
                 match last.map(since) {
                     Some(last) if last + 12 * HOUR < now => {
                         if !host.is(Trait::Sociable) {
-                            host.feel(Moment::Overrun, Some(id), now);
+                            host.feel(Moment::NoEveningOff, Some(id), now);
                         }
                     }
                     Some(_) => {}
@@ -511,7 +511,7 @@ impl World {
             if let Some(wished) = &mut person.wish
                 && wished.what == Wish::Guests
                 && person.visit.is_none()
-                && wished.last != day
+                && (wished.count == 0 || wished.last.saturating_add(1) < day)
                 && quality >= GOOD
             {
                 (wished.count, wished.last) = (wished.count + 1, day);

@@ -91,6 +91,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::FriendNearby => "has a friend close by",
         Moment::GoodEvening => "had a good evening with guests",
         Moment::GoodDay => "had a good day at work",
+        Moment::NoEveningOff => "would like an evening without guests",
         Moment::Better => "has become better at something",
         Moment::Helped => "was done a good turn by a guest",
     }
@@ -165,7 +166,9 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
         Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
         Wish::Show => format!("{has} of {PICTURES} hang here, quality {GOOD} or more"),
         Wish::Table => format!("{has} of {DINNERS}: all in one room, quality {GOOD}"),
-        Wish::Guests => format!("{has} of {EVENINGS}: a guest at the table, quality {GOOD}"),
+        Wish::Guests => format!(
+            "{has} of {EVENINGS}: a guest at the table, quality {GOOD}, not two evenings running"
+        ),
         Wish::Hung => format!("{has} of {ABROAD} hang next door, quality {GOOD} or more"),
         Wish::Friend(_) => format!("both think well of each other: {has} of {CLOSE}"),
     }

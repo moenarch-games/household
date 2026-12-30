@@ -254,7 +254,10 @@ try {
   await press("Door(Friends)");
   await press(/^AskOver\(/);
   const asks = await until("whom to ask", (s) => s.menu?.length > 0);
-  console.log(`over the street: ${asks.menu.join(", ")}`);
+  // Its title says how the dinner would be; each guest, what they cost and bring, or why not.
+  console.log(`over the street: ${asks.menu.join(", ")}: ${asks.about.join("; ")}`);
+  check("nothing says what an evening would be like", /, dinner /.test(asks.about[0]) && asks.about.every((said) => said));
+  await picture("ask-over");
   await press("CloseMenu");
   await until("the menu gone", (s) => !s.menu);
   if (!(await state()).street) await press("Street");

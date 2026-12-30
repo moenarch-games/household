@@ -394,7 +394,10 @@ impl World {
             if !visit.asked && host.is(Trait::Reserved) {
                 host.feel(Moment::Overrun, Some(id), now);
             } else if visit.asked && went >= THANKS {
-                host.feel(Moment::GoodEvening, Some(id), now);
+                // The evening after another good one is nothing new.
+                if !host.feels(Moment::GoodEvening, now) {
+                    host.feel(Moment::GoodEvening, Some(id), now);
+                }
             } else if went >= 0 {
                 host.feel(Moment::HadGuests, Some(id), now);
             }

@@ -1449,6 +1449,7 @@ impl Game {
             "walls": lot.map(|l| l.walls.len()),
             "selected": self.selected.map(|id| id.0),
             "menu": menu.map(|(menu, _)| menu.choices.iter().map(|c| c.words.clone()).collect::<Vec<_>>()),
+            "about": menu.map(|(menu, _)| std::iter::once(&menu.title).chain(menu.choices.iter().map(|c| &c.note)).collect::<Vec<_>>()),
             "notes": self.notes.iter().map(|n| n.words.clone()).collect::<Vec<_>>(),
             "troubles": self.troubles.1.iter().map(|t| words::home_trouble(&self.sim, self.lot, t)).collect::<Vec<_>>(),
             "people": people,

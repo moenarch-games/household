@@ -12,7 +12,7 @@ use crate::person::{
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
-use crate::work::Job;
+use crate::work::{Job, Mark};
 use crate::world::{Event, World};
 
 /// Millimetres somebody walks in a step.
@@ -197,6 +197,8 @@ impl World {
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
+        let marks = person.job.as_ref().map(|job| &job.marks);
+        let able = out && marks.is_some_and(|all| all.iter().any(|(m, _)| *m == Mark::Able));
         for (need, percent) in WEARS {
             let traits = person.traits.iter().map(|t| t.wears(need));
             let mut wears = traits.fold(percent * 100, |all, by| all * by / 100);
@@ -208,6 +210,8 @@ impl World {
                 // Colleagues are company; others in the room keep one from being lonely, no more.
                 Need::Company if out => -400,
                 Need::Company if with => 0,
+                // Whoever is good at what they do there is not bored by it.
+                Need::Fun if able => 0,
                 // There is a canteen and a washroom at work.
                 Need::Food | Need::Toilet | Need::Fun if out => wears / 2,
                 _ => wears,
@@ -406,6 +410,7 @@ impl World {
             person.feel(Moment::Paid, None, self.state.step);
             self.tell(Event::Paid { person: id, amount });
             self.learn_at_work(id, person);
+            self.know_from_work(person);
             self.count_day(id, person);
         }
         self.tell(Event::CameHome(id));

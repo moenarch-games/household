@@ -113,9 +113,9 @@ impl World {
             feeling.is_some_and(|f| f.past.iter().any(|p| p.deed == deed && p.fresh > 0))
         };
         let all = |deed: Deed| {
-            (there.iter())
-                .filter_map(|&id| Some((id, self.person(id)?)))
-                .filter(move |(_, p)| !has(p, deed))
+            let ours = || (there.iter()).filter_map(|&id| Some((id, self.person(id)?)));
+            let told = ours().any(|(_, p)| has(p, deed));
+            ours().filter(move |_| !told)
         };
         // Somebody who has got on in the same work knows whom to speak to.
         if let Some(theirs) = &guest.job {

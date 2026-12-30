@@ -228,7 +228,7 @@ impl Moment {
             Self::Overrun => (-4, 8),
             Self::Valued => (6, 24),
             Self::FriendNearby => (4, 25),
-            Self::GoodEvening => (7, 18),
+            Self::GoodEvening => (6, 26),
             Self::Helped => (4, 16),
             Self::GoodDay => (6, 15),
         }
@@ -350,6 +350,8 @@ pub enum Deed {
     WantedMoney,
     /// Spoke well of them where both work.
     PutInAWord,
+    /// Was at the same work that day.
+    WorkedTogether,
 }
 
 impl Deed {
@@ -366,6 +368,7 @@ impl Deed {
                 | Self::GaveSomething
                 | Self::LentSomething
                 | Self::PutInAWord
+                | Self::WorkedTogether
         )
     }
 }
@@ -579,6 +582,12 @@ impl Person {
             with,
             until: now + hours * HOUR,
         });
+    }
+
+    /// Whether they still feel something.
+    #[must_use]
+    pub fn feels(&self, what: Moment, now: u64) -> bool {
+        self.felt.iter().any(|f| f.what == what && f.until > now)
     }
 
     /// How they are, from 0 to 100: how their needs stand, the worst counting most, and what they

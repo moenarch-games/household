@@ -3,7 +3,7 @@
 //! enough bad ones a step down, and at last out.
 
 use crate::catalogue::{Need, Skill};
-use crate::person::{DAY, Moment, Person, PersonId};
+use crate::person::{DAY, Deed, Moment, Person, PersonId};
 use crate::world::{Event, Refusal, World};
 use serde::{Deserialize, Serialize};
 
@@ -334,6 +334,23 @@ impl World {
         let minutes = LEARNS[job.hours as usize];
         if let Some(skill) = job.line.skill() {
             self.practise(id, person, skill, minutes);
+        }
+    }
+
+    /// Whoever is in the same line of work gets to know each other there, the longer the day the
+    /// better: it is another way than visits to be on good terms with who lives next door.
+    pub(crate) fn know_from_work(&self, person: &mut Person) {
+        let Some(job) = &person.job else { return };
+        let (line, by) = (job.line, 2 * job.hours as i32);
+        let (day, ours) = (self.day(), person.household);
+        let there = self.state.people.iter().filter(|(_, other)| {
+            let same = other.job.as_ref().is_some_and(|job| {
+                job.line == line && job.marks.iter().all(|(mark, _)| *mark != Mark::Missed)
+            });
+            same && other.worked == Some(day) && other.household != ours
+        });
+        for (&other, _) in there.filter(|_| by > 0) {
+            person.remember(other, by, Deed::WorkedTogether);
         }
     }
 

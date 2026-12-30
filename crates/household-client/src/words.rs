@@ -191,6 +191,7 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::LentSomething => "lent them something",
         Deed::WantedMoney => "wanted money for it",
         Deed::PutInAWord => "spoke for them at work",
+        Deed::WorkedTogether => "days at the same work",
     }
 }
 

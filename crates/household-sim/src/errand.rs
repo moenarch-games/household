@@ -5,7 +5,9 @@ use crate::catalogue::{Kind, Movement, Need, Offer, Posture, Prop, Service, Skil
 use crate::evening::LUCK;
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
-use crate::person::{DAY, Deed, HOUR, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait};
+use crate::person::{
+    DAY, Deed, HOUR, MINUTE, Moment, Person, PersonId, SHUNNED, Shun, Trait, Whereabouts,
+};
 use crate::plan::Reach;
 use crate::purse::Fare;
 use crate::street::GUEST_SHARE;
@@ -447,9 +449,18 @@ impl World {
     }
 
     /// Those a cook counts in: everybody at home but whom they cannot stand.
+    /// When guests are coming, also those who will be back from work by then: nobody cooks twice
+    /// for the same table.
     fn eaters(&self, cook: &Person, home: LotId) -> i32 {
-        self.others(home)
-            .filter(|(id, p)| p.household == cook.household && cook.liking(*id) > SHUNNED)
+        let evening = self.has_evening(cook.household, home);
+        let soon = self.state.step + 2 * HOUR;
+        let there = |person: &Person| match person.at {
+            Whereabouts::Lot(lot) => lot == home,
+            Whereabouts::Work { until, .. } => evening && until <= soon,
+            Whereabouts::Street { to, until } => evening && to == home && until <= soon,
+        };
+        self.members(cook.household)
+            .filter(|(id, p)| there(p) && cook.liking(*id) > SHUNNED)
             .count() as i32
             + 1
     }

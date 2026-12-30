@@ -7,7 +7,9 @@
 //! `--strangers` puts three homes made from the seed next to the first one, instead of those the
 //! game brings along. Judge a change on seeds, and on strangers, that it was not tried on.
 
+use household_sim::build::Build;
 use household_sim::catalogue::{Need, Skill};
+use household_sim::grid::{Cell, Turn};
 use household_sim::home::{HouseholdId, LotId, ObjectId, ThingKind};
 use household_sim::pass::Terms;
 use household_sim::person::{DAY, HOUR, MINUTE, Person, PersonId, Shun};
@@ -71,6 +73,8 @@ struct Play {
     home: HouseholdId,
     lot: LotId,
     ids: Vec<PersonId>,
+    /// Why those who were not coming said no.
+    refused: BTreeMap<String, u32>,
 }
 
 impl Play {
@@ -118,7 +122,9 @@ impl Play {
         }
         match skill {
             Skill::Cooking => {
-                self.tell(id, Activity::Cook { hob: None });
+                if !self.has_evening() || self.is_cook(id) {
+                    self.tell(id, Activity::Cook { hob: None });
+                }
             }
             Skill::Painting => self.at(id, "easel", u8::from(keeps)),
             Skill::Learning => self.at(id, "bookshelf", 0),
@@ -145,7 +151,7 @@ impl Play {
             }
             Wish::Show | Wish::Hung => self.practise(id, Skill::Painting, good),
             Wish::Table | Wish::Guests => {
-                if self.world.minute() / 60 == 17 {
+                if self.world.minute() / 60 == 17 && (!self.has_evening() || self.is_cook(id)) {
                     self.tell(id, Activity::Cook { hob: None });
                 }
             }
@@ -248,7 +254,77 @@ impl Play {
             let mut queue = self.world.state.people[other].queue.iter();
             queue.any(|t| matches!(t.what, Activity::Cook { .. }))
         };
-        self.ids.iter().filter(here).max_by_key(skill) == Some(&id) && !self.ids.iter().any(cooks)
+        let lot = self.world.lot(self.lot).expect("a home");
+        let stands = lot.things.values().any(|thing| {
+            matches!(thing.kind, ThingKind::Meal { portions: 3.., since, .. }
+                if self.world.state.step < since + 3 * HOUR)
+        });
+        self.ids.iter().filter(here).max_by_key(skill) == Some(&id)
+            && !self.ids.iter().any(cooks)
+            && !stands
+    }
+
+    /// Whether guests come tonight: then nobody uses the stove but whoever cooks for them.
+    fn has_evening(&self) -> bool {
+        self.world.minute() >= 15 * 60 && self.world.expected(self.home, 5).next().is_some()
+    }
+
+    /// Money that is not needed goes into the home and onto the table, whatever the way of living:
+    /// a purse is worth nothing by itself.
+    fn spend(&mut self) {
+        let home = &self.world.state.households[&self.home];
+        let spare = home.money - home.owed - self.world.weekly_bills(self.home);
+        let fare = if spare > 600 { Fare::Fine } else { Fare::Good };
+        self.say(&Command::Fare(fare));
+        if spare < 800 {
+            return;
+        }
+        let catalogue = self.world.catalogue().clone();
+        let lot = self.world.lot(self.lot).expect("a home");
+        let has = |kind: &str| {
+            let all = lot.objects.values();
+            all.filter(|o| o.kind.as_str() == kind).count()
+        };
+        let plan = self.world.plan(self.lot);
+        // The plainest room first.
+        let mut rooms: Vec<_> = plan.rooms.iter().filter(|room| !room.outdoors).collect();
+        rooms.sort_by_key(|room| (room.charm, std::cmp::Reverse(room.tiles.len())));
+        let before = self.world.troubles(self.lot).len();
+        for kind in [
+            "plant",
+            "rug",
+            "armchair",
+            "television",
+            "bookshelf",
+            "lamp.floor",
+        ] {
+            let most = if kind == "plant" || kind == "rug" {
+                6
+            } else {
+                2
+            };
+            if has(kind) >= most || catalogue.kind_of(&kind.into()).is_none() {
+                continue;
+            }
+            for room in &rooms {
+                for tile in &room.tiles {
+                    for turn in Turn::ALL {
+                        let what = Build::Buy {
+                            kind: kind.into(),
+                            cell: Cell::new(tile.x * 2, tile.y * 2),
+                            turn,
+                            picture: None,
+                        };
+                        let fine = self.world.preview(self.home, self.lot, &what);
+                        if fine.is_ok_and(|(_, troubles)| troubles.len() <= before) {
+                            let lot = self.lot;
+                            self.say(&Command::Build { lot, what });
+                            return;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn is_tired(&self, id: PersonId, skill: Skill) -> bool {
@@ -292,6 +368,9 @@ impl Play {
         if plan == Plan::Nobody || !(9..22).contains(&hour) {
             return;
         }
+        if hour == 12 && self.world.minute() % 60 < 30 {
+            self.spend();
+        }
         if plan == Plan::Keeps {
             for id in self.ids.clone() {
                 self.say(&Command::Decline(id));
@@ -319,7 +398,8 @@ impl Play {
             Plan::Mixes => day % 2 == 1 && spare > 0,
             _ => false,
         };
-        if asks && hour == 11 {
+        // In good time: neighbours nobody plays ask at ten, and then they have something on.
+        if asks && hour == 9 && self.world.minute() % 60 < 30 {
             let by = self.ids.iter().copied();
             let by = by.filter(|&id| self.world.state.people[&id].lot().is_some());
             let by: Vec<PersonId> = by.collect();
@@ -343,14 +423,17 @@ impl Play {
             for guest in guests {
                 if said < 3 && by.iter().any(|&by| self.say(&Command::Ask { by, guest })) {
                     said += 1;
+                } else if said < 3 {
+                    let why = by.first().map(|&by| self.world.would_come(guest, by));
+                    *self.refused.entry(format!("{why:?}")).or_default() += 1;
                 }
             }
         }
-        if plan == Plan::Hosts || plan == Plan::Mixes {
-            // Something better on the evenings with guests only.
-            let guests = self.world.expected(self.home, 3).next().is_some();
-            let fare = if guests { Fare::Fine } else { Fare::Good };
-            self.say(&Command::Fare(fare));
+        if matches!(plan, Plan::Hosts | Plan::Mixes)
+            && self.world.expected(self.home, 3).next().is_some()
+        {
+            // Something better on the evenings with guests.
+            self.say(&Command::Fare(Fare::Fine));
         }
         if (18..21).contains(&hour) && self.world.expected(self.home, 2).next().is_none() {
             self.call();
@@ -593,6 +676,7 @@ fn play(run: Run) -> Result {
         home,
         lot,
         ids,
+        refused: BTreeMap::new(),
     };
     if plan == Plan::Keeps {
         it.say(&Command::Door(Welcome::Nobody));
@@ -727,6 +811,7 @@ fn play(run: Run) -> Result {
             );
         }
     }
+    text += &format!("    refused: {:?}\n", it.refused);
     let world = &it.world;
     let ours = &homes[run.home];
     mine.goods = [

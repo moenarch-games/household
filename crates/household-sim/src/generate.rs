@@ -5,6 +5,7 @@
 use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill, Stands};
 use crate::chance::Chance;
+use crate::circle::Circle;
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{HouseholdId, Lot, LotId};
 use crate::person::{Person, Trait};
@@ -354,6 +355,9 @@ fn somebody(chance: &mut Chance, household: crate::home::HouseholdId, number: i3
     ];
     let mut person = Person::new(name, household, look(body, [214, 170, 140], &wears), traits);
     person.train(Skill::Cooking, chance.between(5, 60), 0);
+    if chance.percent(60) {
+        person.circles.extend(chance.pick(&Circle::ALL).copied());
+    }
     // Somebody in every home earns something.
     if number == 0 || chance.percent(50) {
         let from = chance.between(6, 11) as u16 * 60;

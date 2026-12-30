@@ -3,6 +3,7 @@
 //! [`crate::choose`].
 
 use crate::catalogue::{Kind, Movement, Need, Offer};
+use crate::circle::Rule;
 use crate::errand::Next;
 use crate::grid::{Cell, Spot, length, unit};
 use crate::home::{At, LotId, ObjectId, Thing, ThingId, ThingKind};
@@ -135,6 +136,9 @@ impl World {
             match person.at {
                 Whereabouts::Street { to, until } if now >= until => self.arrive(id, person, to),
                 Whereabouts::Work { .. } => self.work(id, person),
+                Whereabouts::Circle { home, until, .. } if now >= until => {
+                    self.come_back(id, person, home);
+                }
                 _ => {}
             }
             return;
@@ -143,6 +147,9 @@ impl World {
         self.suffer(id, person, home);
         self.duty(id, person, home);
         self.appointment(id, person, home);
+        if now.is_multiple_of(MINUTE) {
+            self.time_to_meet(id, person);
+        }
         if now.is_multiple_of(3 * MINUTE) {
             self.time_to_go(id, person, home);
         }
@@ -183,7 +190,10 @@ impl World {
         let task = person.queue.first();
         let busy = task.is_some_and(|task| {
             task.by.is_some()
-                || matches!(task.why, Why::Duty | Why::Asked | Why::Late | Why::Called)
+                || matches!(
+                    task.why,
+                    Why::Duty | Why::Asked | Why::Late | Why::Called | Why::Expected
+                )
                 || task.acting().is_some_and(settled)
         });
         if !busy && let Some(way) = unit(person.spot.to(talker.spot)) {
@@ -194,7 +204,7 @@ impl World {
 
     fn wear(&self, person: &mut Person) {
         let asleep = self.is_asleep(person);
-        let out = person.is_at_work();
+        let out = person.is_away();
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
@@ -299,6 +309,7 @@ impl World {
     /// What changes slowly: once an hour the wish is looked at, once a night feelings settle and
     /// what is not practised is forgotten.
     pub(crate) fn hour_of_life(&mut self, id: PersonId, person: &mut Person) {
+        person.belongs = self.belonging(id, person);
         self.look_at_wish(id, person);
         if self.state.step / HOUR % 24 != 4 {
             return;
@@ -383,6 +394,22 @@ impl World {
         }
     }
 
+    /// Somebody is at their own gate again, not starved and not in need of a toilet.
+    fn come_back(&mut self, id: PersonId, person: &mut Person, home: LotId) {
+        let Some(gate) = self.lot(home).map(|lot| lot.gate.middle()) else {
+            return;
+        };
+        person.at = Whereabouts::Lot(home);
+        person.spot = gate;
+        person.facing = (0, -1000);
+        for (need, least) in [(Need::Food, 40), (Need::Toilet, 45)] {
+            if person.needs.of(need) < least {
+                person.needs.set(need, least);
+            }
+        }
+        self.tell(Event::CameHome(id));
+    }
+
     /// Somebody is out at work.
     fn work(&mut self, id: PersonId, person: &mut Person) {
         let Whereabouts::Work { home, until } = person.at else {
@@ -464,7 +491,7 @@ impl World {
             };
             person.needs.of(need) < dire && !served.iter().any(|&(n, by)| n == need && by > 0)
         };
-        let bound = matches!(task.why, Why::Duty | Why::Asked | Why::Late);
+        let bound = matches!(task.why, Why::Duty | Why::Asked | Why::Late | Why::Expected);
         let own = task.by.is_none() && !bound && task.what != Activity::Drop;
         let linger = task.what == Activity::Linger && person.needs.worst().1 < LOW;
         if own && (linger || Need::ALL.into_iter().any(presses)) {
@@ -846,6 +873,13 @@ impl World {
                 } else {
                     percent * 100
                 };
+                // Whoever belongs nowhere sleeps and rests badly, and enjoys little.
+                let slow = matches!(need, Need::Sleep | Need::Fun | Need::Ease) && percent > 0;
+                let by = if slow {
+                    by * person.thrives() / 100
+                } else {
+                    by
+                };
                 person.needs.add(need, by * PER_STEP / 100);
             }
             let with = errand
@@ -880,6 +914,12 @@ impl World {
             // After a few bars the others prick up their ears.
             if u64::from(done) == 2 * MINUTE {
                 self.draw_listeners(id, person, home);
+                let loud = self
+                    .offer(home, errand.offer)
+                    .is_some_and(|(_, offer)| offer.noise);
+                if loud && self.is_quiet_hour() {
+                    self.break_rule(id, person, home, Rule::Quiet);
+                }
             }
             Then::Stay
         }

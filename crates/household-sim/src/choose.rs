@@ -140,6 +140,10 @@ impl World {
                     }
                 }
                 idea = idea * self.liking(person, home, offer) / 100;
+                // Whoever keeps to what is expected leaves it for the day.
+                if offer.noise && self.would_disturb(person, home) {
+                    idea = idea * (100 - person.conforms()) / 100;
+                }
                 ideas.push(Idea {
                     what: Activity::Use {
                         object,

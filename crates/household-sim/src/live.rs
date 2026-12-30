@@ -12,7 +12,7 @@ use crate::person::{
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
-use crate::work::{Job, Mark};
+use crate::work::Job;
 use crate::world::{Event, World};
 
 /// Millimetres somebody walks in a step.
@@ -197,8 +197,7 @@ impl World {
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
-        let marks = person.job.as_ref().map(|job| &job.marks);
-        let able = out && marks.is_some_and(|all| all.iter().any(|(m, _)| *m == Mark::Able));
+        let able = out && person.job.as_ref().is_some_and(Job::is_able);
         for (need, percent) in WEARS {
             let traits = person.traits.iter().map(|t| t.wears(need));
             let mut wears = traits.fold(percent * 100, |all, by| all * by / 100);

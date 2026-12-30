@@ -61,7 +61,7 @@ pub const THANKS: i32 = 3;
 /// What a word at work does for somebody's standing, and more for each step of whoever says it.
 const WORD: (i16, i16) = (5, 2);
 /// Minutes of practice an evening's talk about something is worth.
-const LESSON: i32 = 45;
+const LESSON: i32 = 30;
 /// Hours before they come from which on a dinner is cooked for guests.
 pub(crate) const BEFORE: u64 = 2;
 /// Chance in what comes out of a pot.

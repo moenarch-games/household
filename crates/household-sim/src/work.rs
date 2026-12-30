@@ -182,6 +182,14 @@ impl Job {
         self.line.pays()[usize::from(self.grade).min(GRADES - 1)]
     }
 
+    /// Whether they were up to their work on their last day there. Where no skill is asked for, it
+    /// takes a clear head.
+    #[must_use]
+    pub fn is_able(&self) -> bool {
+        let takes = self.line.skill().map_or(Mark::Rested, |_| Mark::Able);
+        self.marks.iter().any(|(mark, _)| *mark == takes)
+    }
+
     /// When they leave work, in minutes of the day.
     #[must_use]
     pub fn leaves(&self) -> u16 {

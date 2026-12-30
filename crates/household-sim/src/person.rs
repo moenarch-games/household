@@ -584,12 +584,6 @@ impl Person {
         });
     }
 
-    /// Whether they still feel something.
-    #[must_use]
-    pub fn feels(&self, what: Moment, now: u64) -> bool {
-        self.felt.iter().any(|f| f.what == what && f.until > now)
-    }
-
     /// How they are, from 0 to 100: how their needs stand, the worst counting most, and what they
     /// have been through.
     #[must_use]

@@ -9,7 +9,7 @@ use crate::catalogue::{Need, Offer, Service};
 use crate::evening::THANKS;
 use crate::home::{HouseholdId, LotId, ThingId, ThingKind};
 use crate::person::{
-    DAY, Deed, HELPS, HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait, Whereabouts,
+    DAY, Deed, Felt, HELPS, HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait, Whereabouts,
 };
 use crate::task::{Activity, Task, Why};
 use crate::wish::{CLOSE, GOOD, Wish};
@@ -394,9 +394,17 @@ impl World {
             if !visit.asked && host.is(Trait::Reserved) {
                 host.feel(Moment::Overrun, Some(id), now);
             } else if visit.asked && went >= THANKS {
-                // The evening after another good one is nothing new.
-                if !host.feels(Moment::GoodEvening, now) {
-                    host.feel(Moment::GoodEvening, Some(id), now);
+                // Guests again the evening after are nothing new, and too much for some.
+                let since = |f: &Felt| f.until - Moment::GoodEvening.weight().1 * HOUR;
+                let last = host.felt.iter().find(|f| f.what == Moment::GoodEvening);
+                match last.map(since) {
+                    Some(last) if last + 12 * HOUR < now => {
+                        if !host.is(Trait::Sociable) {
+                            host.feel(Moment::Overrun, Some(id), now);
+                        }
+                    }
+                    Some(_) => {}
+                    None => host.feel(Moment::GoodEvening, Some(id), now),
                 }
             } else if went >= 0 {
                 host.feel(Moment::HadGuests, Some(id), now);

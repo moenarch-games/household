@@ -340,14 +340,14 @@ pub fn good_for(world: &World, household: HouseholdId, kind: &Kind) -> Option<St
     let glad = world.would_gladden(household, kind);
     let glad: Vec<PersonId> = glad.into_iter().map(|(by, _)| by).collect();
     let good = if good.len() > 2 && good.len() == world.members(household).count() {
-        "Good for everybody".to_owned()
+        "For everybody".to_owned()
     } else {
-        format!("Good for {}", names(world, &good))
+        format!("For {}", names(world, &good))
     };
     Some(if glad.is_empty() {
         good
     } else {
-        format!("{good}; gladdens {}", names(world, &glad))
+        format!("{good}. Glad: {}", names(world, &glad))
     })
 }
 

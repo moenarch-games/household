@@ -176,7 +176,7 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
             let mut then = job.clone();
             then.hours = hours;
             let counts = match hours {
-                Hours::Long => ", counts for them",
+                Hours::Long => " and supper, counts for them",
                 Hours::Short => ", counts against them",
                 Hours::Full => "",
             };
@@ -203,7 +203,15 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
         };
         let hours = format!("{}–{}", job.from / 60, job.leaves() / 60);
         let ask = Command::TakeJob { person: id, line };
-        let note = format!("{asks}, {hours}");
+        // Neighbours who are there already will get to know them.
+        let there = sim.state.people.values().find(|other| {
+            other.household != person.household
+                && other.job.as_ref().is_some_and(|job| job.line == line)
+        });
+        let with = there.map_or(String::new(), |other| {
+            format!(", {} works there", other.name)
+        });
+        let note = format!("{asks}, {hours}{with}");
         all.push((words::line(line).into(), note, Deed::Ask(ask)));
     }
     if person.job.is_some() {
@@ -221,7 +229,14 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
 fn ask_over(sim: &World, by: PersonId, guest: PersonId) -> Offered {
     let name = sim.person(guest).map_or("somebody", |p| &p.name);
     let note = match sim.would_come(guest, by) {
-        Ok(()) => format!("would come {}", words::moment_of(sim, sim.next_evening())),
+        Ok(()) => {
+            let ours = sim.person(by).map(|p| p.household);
+            let likely = ours.and_then(|ours| sim.likely(ours, guest));
+            likely.map_or("would come".into(), |likely| {
+                let brings = words::thanks(sim, likely.thanks, false);
+                format!("${} more; {brings}", likely.costs)
+            })
+        }
         Err(because) => because.to_string(),
     };
     let ask = Command::Ask { by, guest };

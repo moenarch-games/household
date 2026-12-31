@@ -11,6 +11,7 @@ pub mod chance;
 mod choose;
 pub mod circle;
 mod errand;
+pub mod evening;
 pub mod family;
 mod furnish;
 pub mod generate;

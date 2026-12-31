@@ -222,7 +222,8 @@ try {
   console.log(`the home's file has ${file.length} bytes`);
   await page.waitForTimeout(500);
   await page.reload();
-  const back = await until("the kept home", (s) => s.people.length > 0);
+  // With the kit: its first frame is long, and a file chooser opens only shortly after a click.
+  const back = await until("the kept home", (s) => s.people.length > 0 && (s.stocked || !kit));
   check("the home was not kept", back.walls === walled.walls && back.pictures === 1 && back.objects.length === furnished.objects.length && back.step >= before.step);
   await press("Files");
   const opened = page.waitForEvent("filechooser", { timeout: 60_000 });
@@ -253,7 +254,19 @@ try {
   await press("Door(Friends)");
   await press(/^AskOver\(/);
   const asks = await until("whom to ask", (s) => s.menu?.length > 0);
-  console.log(`over the street: ${asks.menu.join(", ")}`);
+  // Its title says how the dinner would be; each guest, what they cost and bring, or why not.
+  console.log(`over the street: ${asks.menu.join(", ")}: ${asks.about.join("; ")}`);
+  check("nothing says what an evening would be like", /, dinner /.test(asks.about[0]) && asks.about.every((said) => said));
+  await picture("ask-over");
+  const comes = asks.about.slice(1).findIndex((said) => said.startsWith("$"));
+  if (comes >= 0) {
+    // The menu lies over the panel it came from: a click reaches it.
+    await press(`Choose(${comes})`);
+    await until("somebody asked over", (s) => s.notes.some((note) => / will come /.test(note)));
+    await picture("asked");
+    await press(/^AskOver\(/);
+    await until("whom to ask again", (s) => s.menu?.length > 0);
+  }
   await press("CloseMenu");
   await until("the menu gone", (s) => !s.menu);
   if (!(await state()).street) await press("Street");

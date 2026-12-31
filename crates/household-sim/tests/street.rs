@@ -299,7 +299,12 @@ fn an_evening(seed: u64) -> bool {
     assert!(it.until(8, went));
     let past = &it.world.state.people[&juna].feelings;
     let ate = (past.values()).any(|f| f.past.iter().any(|past| past.deed == Deed::AteTogether));
-    // A dinner is owed for.
+    // A dinner is owed for, whatever the guest gives back.
+    let held = it.world.state.households[&it.home].held.as_ref().unwrap();
+    assert!(
+        held.food > 0 && held.quality > 0 && held.sat.len() == 1,
+        "{held:?}"
+    );
     assert!(!ate || it.world.owes(it.workshop, it.home) >= 2);
     ate
 }
@@ -449,4 +454,73 @@ fn a_street_is_saved_and_goes_on_alike() {
         other.step();
     }
     assert_eq!(one.world.hash(), other.hash());
+}
+
+/// Brings somebody of a home over as if they had been asked, has them well looked after, and
+/// sends them home again: what comes of the evening.
+fn evening(it: &mut Street, guest: PersonId, by: PersonId) -> household_sim::evening::Held {
+    it.doors(Welcome::Nobody);
+    it.at_leisure();
+    let now = it.world.state.step;
+    let host = it.home;
+    let at = it.world.home_of(host).unwrap();
+    let gate = it.world.lot(at).unwrap().gate.middle();
+    let person = it.person(guest);
+    person.at = household_sim::person::Whereabouts::Lot(at);
+    person.spot = gate;
+    person.queue.clear();
+    person.visit = Some(household_sim::street::Visit {
+        host,
+        since: now - 2 * HOUR,
+        until: now + HOUR,
+        with: by,
+        asked: true,
+        fed: 80,
+        talks: 2,
+        seen: 0,
+    });
+    it.ask(&Command::SendHome(guest)).unwrap();
+    let over = |event: &Event| *event == Event::EveningOver { host };
+    assert!(it.until(3, over));
+    it.world.state.households[&host].held.clone().unwrap()
+}
+
+#[test]
+fn a_guest_gives_back_what_they_are_good_at() {
+    use household_sim::catalogue::Skill;
+    use household_sim::evening::Thanks;
+    use household_sim::work::{Job, Line};
+    let mut it = street();
+    let named = |it: &Street, name: &str| {
+        let mut all = it.world.state.people.iter();
+        *all.find(|(_, p)| p.name == name).unwrap().0
+    };
+    let (ines, nora) = (named(&it, "Ines"), named(&it, "Nora"));
+    let (juna, marlo) = (it.juna, it.marlo);
+    it.at_leisure();
+    // Nora has got on in the archive, where Ines works too: that is what the game says beforehand
+    // and what comes of it.
+    let jobs = |it: &mut Street| {
+        it.person(nora).job = Some(Job::new(Line::Archive, 2));
+        it.person(ines).job = Some(Job::new(Line::Archive, 1));
+    };
+    jobs(&mut it);
+    let likely = it.world.likely(it.home, nora).unwrap();
+    assert!(matches!(likely.thanks, Thanks::Word { of, .. } if of == ines));
+    assert!(likely.costs > 0 && likely.quality.0 < likely.quality.1);
+    // Juna paints better than anybody here, and has no work.
+    let thanks = it.world.likely(it.home, juna).unwrap().thanks;
+    let skill = Skill::Painting;
+    assert!(matches!(thanks, Thanks::Lesson { skill: s, .. } if s == skill));
+    let knew: Vec<i16> = (it.world.members(it.home))
+        .map(|(_, p)| p.skills.get(&skill).map_or(0, |s| s.level))
+        .collect();
+    let held = evening(&mut it, juna, marlo);
+    assert_eq!(held.sat.len(), 1);
+    assert_eq!(held.sat[0].thanks, Some(thanks));
+    let knows =
+        (it.world.members(it.home)).map(|(_, p)| p.skills.get(&skill).map_or(0, |s| s.level));
+    assert!(knows.zip(knew).any(|(now, before)| now > before + 50));
+    // The dinner is owed for all the same.
+    assert!(it.world.owes(it.workshop, it.home) >= 2);
 }

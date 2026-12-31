@@ -4,7 +4,7 @@
 
 use crate::catalogue::{Need, Skill};
 use crate::family::SCHOOL;
-use crate::person::{DAY, Moment, Person, PersonId};
+use crate::person::{DAY, Deed, Moment, Person, PersonId};
 use crate::world::{Event, Refusal, World};
 use serde::{Deserialize, Serialize};
 
@@ -55,8 +55,10 @@ pub const GRADES: usize = 4;
 pub const ENTRY: i32 = 20;
 /// Where one's standing begins, and begins again after a step up.
 pub const BEGINS: i16 = 35;
-/// Minutes of practice in a day of work that asks for a skill.
-const LEARNS: i32 = 60;
+/// Minutes of practice in a day of work that asks for a skill, by how long it is.
+const LEARNS: [i32; 3] = [35, 60, 90];
+/// How much has to speak for somebody on a day for them to go home content with it.
+const GOOD_DAY: i16 = 5;
 
 impl Line {
     /// What the grown-up can choose from.
@@ -221,6 +223,14 @@ impl Job {
         self.line.pays()[usize::from(self.grade).min(GRADES - 1)]
     }
 
+    /// Whether they were up to their work on their last day there. Where no skill is asked for, it
+    /// takes a clear head.
+    #[must_use]
+    pub fn is_able(&self) -> bool {
+        let takes = self.line.skill().map_or(Mark::Rested, |_| Mark::Able);
+        self.marks.iter().any(|(mark, _)| *mark == takes)
+    }
+
     /// When they leave work, in minutes of the day.
     #[must_use]
     pub fn leaves(&self) -> u16 {
@@ -350,6 +360,7 @@ impl World {
         };
         let sum: i16 = job.marks.iter().map(|&(_, by)| i16::from(by)).sum();
         job.standing = (job.standing + sum).clamp(0, 100);
+        let good = sum >= GOOD_DAY;
         if job.standing == 100 && up {
             (job.grade, job.standing) = (job.grade + 1, BEGINS);
             person.feel(Moment::SteppedUp, None, now);
@@ -362,6 +373,9 @@ impl World {
             person.job = None;
             person.feel(Moment::SteppedDown, None, now);
             self.tell(Event::Dismissed(id));
+        }
+        if good {
+            person.feel(Moment::GoodDay, None, now);
         }
     }
 
@@ -380,8 +394,29 @@ impl World {
     pub(crate) fn learn_at_work(&mut self, id: PersonId, person: &mut Person) {
         if person.is_child() {
             self.practise(id, person, SCHOOL.0, SCHOOL.1);
-        } else if let Some(skill) = person.job.as_ref().and_then(|job| job.line.skill()) {
-            self.practise(id, person, skill, LEARNS);
+            return;
+        }
+        let Some(job) = &person.job else { return };
+        let minutes = LEARNS[job.hours as usize];
+        if let Some(skill) = job.line.skill() {
+            self.practise(id, person, skill, minutes);
+        }
+    }
+
+    /// Whoever is in the same line of work gets to know each other there, the longer the day the
+    /// better: it is another way than visits to be on good terms with who lives next door.
+    pub(crate) fn know_from_work(&self, person: &mut Person) {
+        let Some(job) = &person.job else { return };
+        let (line, by) = (job.line, 2 * job.hours as i32);
+        let (day, ours) = (self.day(), person.household);
+        let there = self.state.people.iter().filter(|(_, other)| {
+            let same = other.job.as_ref().is_some_and(|job| {
+                job.line == line && job.marks.iter().all(|(mark, _)| *mark != Mark::Missed)
+            });
+            same && other.worked == Some(day) && other.household != ours
+        });
+        for (&other, _) in there.filter(|_| by > 0) {
+            person.remember(other, by, Deed::WorkedTogether);
         }
     }
 

@@ -232,3 +232,31 @@ correction.
   Whoever was a child in this game finds somebody only among those who were children at the same time and
   in another home, never among those who were grown up then. Nobody of a home that is played becomes a
   couple, marries or has a child unless the player says so. *Recommendation:* keep it.
+- **Q29.i9** What does a household get out of having people over? *Interim:* whoever had a good
+  evening gives one thing back. If somebody of the house is in the same line of work and not above
+  them, a word there, worth more the higher the guest stands. Else three quarters of an hour of what
+  somebody of the house strives to learn and the guest knows better. Else half of what their helping
+  cost. What was given is remembered, and until that has faded the same guest only brings that half.
+  The dinner is owed for all the same (Q25.i7), so whoever is asked every evening soon finds it too
+  much. *Recommendation:* keep it: it makes who lives next door and who is at home the question, and
+  not how often one invites.
+- **Q30.i9** How much of that does the player see? *Interim:* all of it, in plain figures: the menu to
+  ask somebody over says how good the dinner is likely to be, what each guest's helping costs, and
+  what they may bring or why they will not come; the street panel says it again for whoever is
+  expected, and what the last evening cost and brought. *Recommendation:* keep it. What a guest *thinks*
+  of the house stays in words (Q25.i7).
+- **Q31.i9** Can one have guests every evening? *Interim:* yes, but a good evening is felt for a
+  day, and a second one before it has faded lifts nobody; whoever is not sociable would like an
+  evening off and says so. The wish for dinners with guests counts no two evenings running.
+  *Recommendation:* keep it, as a reason for evenings off that depends on who lives there.
+- **Q32.i9** What makes long work a life worth choosing? *Interim:* besides money: a day at which
+  everything spoke for somebody sends them home content, long days teach more and short ones less,
+  and come with supper, whoever is up to their work is not bored there (at the buses: whoever comes
+  rested), and neighbours in the same line of work get to know each other there. *Recommendation:*
+  keep it, and leave work out of sight (Q17.i6).
+- **Q33.i9** By what is a way of living judged? *Interim:* by five goods that count alike: what the
+  household owns, how its people feel, wishes met, warmth with the neighbours, skills. Scripted
+  households with a single habit are ranked at each, in every home of the street and on seeds the
+  rules were not tuned on; none may be first or last everywhere, and one that mixes habits should do
+  better than each of them. *Recommendation:* keep it as the yardstick for changes, and never show it
+  to the player: which good matters is theirs to say.

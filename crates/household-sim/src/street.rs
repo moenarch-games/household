@@ -6,9 +6,10 @@
 //! nothing here cares whether a player looks after them.
 
 use crate::catalogue::{Need, Offer, Service};
+use crate::evening::THANKS;
 use crate::home::{HouseholdId, LotId, ThingId, ThingKind};
 use crate::person::{
-    DAY, Deed, HELPS, HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait, Whereabouts,
+    DAY, Deed, Felt, HELPS, HOUR, LOW, MINUTE, Moment, Person, PersonId, Shun, Trait, Whereabouts,
 };
 use crate::task::{Activity, Task, Why};
 use crate::wish::{CLOSE, GOOD, Wish};
@@ -376,17 +377,34 @@ impl World {
             ..=-2 => person.feel(Moment::PoorVisit, Some(visit.with), now),
             _ => {}
         }
-        self.favour(
-            person.household,
-            visit.host,
-            1 + i32::from(fed >= 2) + i32::from(fed >= 3),
-        );
+        let there: Vec<PersonId> = (self.members(visit.host))
+            .filter(|(_, host)| host.lot() == lot)
+            .map(|(id, _)| id)
+            .collect();
+        if visit.asked {
+            self.end_evening(id, person, visit.host, &there, went);
+        }
+        let dinner = i32::from(fed >= 2) + i32::from(fed >= 3);
+        self.favour(person.household, visit.host, 1 + dinner);
         for (other, host) in self.state.people.iter_mut() {
             if host.household != visit.host || host.lot() != lot {
                 continue;
             }
             if !visit.asked && host.is(Trait::Reserved) {
                 host.feel(Moment::Overrun, Some(id), now);
+            } else if visit.asked && went >= THANKS {
+                // Guests again the evening after are nothing new, and too much for some.
+                let since = |f: &Felt| f.until - Moment::GoodEvening.weight().1 * HOUR;
+                let last = host.felt.iter().find(|f| f.what == Moment::GoodEvening);
+                match last.map(since) {
+                    Some(last) if last + 12 * HOUR < now => {
+                        if !host.is(Trait::Sociable) {
+                            host.feel(Moment::NoEveningOff, Some(id), now);
+                        }
+                    }
+                    Some(_) => {}
+                    None => host.feel(Moment::GoodEvening, Some(id), now),
+                }
             } else if went >= 0 {
                 host.feel(Moment::HadGuests, Some(id), now);
             }
@@ -491,7 +509,7 @@ impl World {
             if let Some(wished) = &mut person.wish
                 && wished.what == Wish::Guests
                 && person.visit.is_none()
-                && wished.last != day
+                && (wished.count == 0 || wished.last.saturating_add(1) < day)
                 && quality >= GOOD
             {
                 (wished.count, wished.last) = (wished.count + 1, day);

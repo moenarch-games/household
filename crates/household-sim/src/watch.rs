@@ -299,6 +299,7 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Better { .. }
         | Event::Fulfilled { .. }
         | Event::GaveUpWish { .. }
+        | Event::EveningOver { .. }
         | Event::Kept { .. }
         | Event::Harvested { .. }
         | Event::Withered { .. }

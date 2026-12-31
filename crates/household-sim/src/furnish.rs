@@ -6,7 +6,7 @@ use crate::catalogue::{Key, Kind, Need, Service};
 use crate::generate::find_place;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, LotId};
-use crate::person::DAY;
+use crate::person::{DAY, PLEASANT};
 use crate::survey::Trouble;
 use crate::world::{Event, World};
 
@@ -137,7 +137,7 @@ impl World {
         });
         let plan = self.plan(lot);
         let rooms = plan.rooms.iter().filter(|room| !room.outdoors);
-        let dull = rooms.map(|room| room.charm).max().unwrap_or(0) < 7;
+        let dull = rooms.map(|room| room.charm).max().unwrap_or(0) < PLEASANT;
         let joy = kind.offers.is_empty()
             || (kind.offers.iter()).any(|o| {
                 o.gives

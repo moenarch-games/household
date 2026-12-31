@@ -4,14 +4,16 @@
 
 use crate::catalogue::{Key, Kind, Need, Service};
 use crate::grid::Tile;
-use crate::home::{HouseholdId, LotId};
-use crate::person::{Deed, Moment, Person, PersonId};
+use crate::home::{HouseholdId, Lot, LotId};
+use crate::person::{DAY, Deed, Moment, PLEASANT, Person, PersonId};
 use crate::survey::NEEDED;
 use crate::wish::Wish;
 use crate::world::{Event, World};
 
 /// How much of somebody's own wages has to be in it for them to feel it.
-pub const FELT: i32 = 50;
+pub const FELT: i32 = 25;
+/// How much of it they feel for a day; for more, longer.
+const A_DAY: u64 = 40;
 /// From which liking on somebody who is no relative is dear.
 const DEAR: i32 = 40;
 /// The least quality of a bed one sleeps well in.
@@ -68,7 +70,7 @@ impl World {
 
     /// Whom of a household a piece would do good that is bought now: whoever lacks it, needs it
     /// for what they strive for, or is a child and it is something new to play with. If it is
-    /// known where it goes, a pretty thing counts only in the room of who wants a pleasant one.
+    /// known where it goes, a pretty thing counts only where it makes a room more pleasant.
     #[must_use]
     pub fn good_for(&self, household: HouseholdId, kind: &Kind, at: Option<Tile>) -> Vec<PersonId> {
         let Some(lot) = self.home_of(household) else {
@@ -98,29 +100,29 @@ impl World {
             let mut all = offers().filter(|offer| offer.service == Some(service));
             all.all(|offer| offer.quality < quality)
         };
-        let beds = || {
-            let good = there().filter_map(|kind| kind.offer_of(Service::Bed));
-            let good = good.filter(|(_, bed)| bed.quality >= GOOD_BED);
-            good.map(|(_, bed)| bed.places.len().max(1)).sum::<usize>()
+        let beds = |quality: i32| {
+            let as_good = there().filter_map(|kind| kind.offer_of(Service::Bed));
+            let as_good = as_good.filter(|(_, bed)| bed.quality >= quality);
+            as_good
+                .map(|(_, bed)| bed.places.len().max(1))
+                .sum::<usize>()
         };
-        let sleeps_well = || {
+        let own_bed = || {
             let bed = person.bed.and_then(|bed| home.objects.get(&bed));
             let kind = bed.and_then(|bed| self.catalogue().kind_of(&bed.kind));
             let offer = kind.and_then(|kind| kind.offer_of(Service::Bed));
-            offer.is_some_and(|(_, bed)| bed.quality >= GOOD_BED)
+            offer.map_or(0, |(_, bed)| bed.quality)
         };
+        let at_table = matches!(wish, Some(Wish::Table | Wish::Guests));
         let serves = kind.offers.iter().any(|offer| {
             let service = offer.service.is_some_and(|service| match service {
                 Service::Bed => {
                     offer.quality >= GOOD_BED
-                        && !sleeps_well()
-                        && beds() < self.members(household).count()
+                        && own_bed() < offer.quality
+                        && beds(offer.quality) < self.members(household).count()
                 }
-                Service::Table | Service::Hob | Service::Seat
-                    if matches!(wish, Some(Wish::Table | Wish::Guests)) =>
-                {
-                    better(service, offer.quality)
-                }
+                Service::Seat => better(service, offer.quality),
+                Service::Table | Service::Hob if at_table => better(service, offer.quality),
                 _ => NEEDED.contains(&service) && better(service, 1),
             });
             let practice = offer.verb.is_some()
@@ -133,15 +135,30 @@ impl World {
             let play = person.is_child() && toy && there().all(|other| other.key != kind.key);
             service || practice || play
         });
-        serves
-            || (kind.charm > 0
-                && wish == Some(Wish::Room)
-                && at.is_none_or(|tile| {
-                    let plan = self.plan(lot);
-                    let bed = person.bed.and_then(|bed| home.objects.get(&bed));
-                    let room = bed.and_then(|bed| plan.room_at(bed.cell.tile()));
-                    room.is_some() && room == plan.room_at(tile)
-                }))
+        serves || (kind.charm > 0 && self.wants_pretty(person, home, lot, at))
+    }
+
+    /// Whether something pretty would do somebody good: in a room people sit or sleep in that is
+    /// not pleasant yet, or in their own if they wish for a fine one.
+    fn wants_pretty(&self, person: &Person, home: &Lot, lot: LotId, at: Option<Tile>) -> bool {
+        let plan = self.plan(lot);
+        let bed = person.bed.and_then(|bed| home.objects.get(&bed));
+        let own = bed.and_then(|bed| plan.room_at(bed.cell.tile()));
+        let wishes = person.wish.is_some_and(|wished| wished.what == Wish::Room);
+        let dull = |room: usize| {
+            let mut all = home.furniture(self.catalogue());
+            !plan.rooms[room].outdoors
+                && plan.rooms[room].charm < PLEASANT
+                && all.any(|(_, object, kind)| {
+                    let lived_in = kind.serves(Service::Seat) || kind.serves(Service::Bed);
+                    lived_in && plan.room_at(object.cell.tile()) == Some(room)
+                })
+        };
+        let good = |room: usize| (wishes && own == Some(room)) || dull(room);
+        match at {
+            Some(tile) => plan.room_at(tile).is_some_and(good),
+            None => (0..plan.rooms.len()).any(good),
+        }
     }
 
     /// Whom of these somebody would rather have earned something for than any other: family,
@@ -176,13 +193,14 @@ impl World {
     /// are glad, and whoever it is for remembers it of them.
     pub(crate) fn provided(&mut self, parts: &[(PersonId, i32)], good: &[PersonId], kind: &Key) {
         let now = self.state.step;
-        for &(by, _) in parts.iter().filter(|(_, part)| *part >= FELT) {
+        for &(by, part) in parts.iter().filter(|(_, part)| *part >= FELT) {
             let Some(whom) = self.dearest(by, good) else {
                 continue;
             };
             let other = (whom != by).then_some(whom);
             if let Some(person) = self.state.people.get_mut(&by) {
-                person.feel(Moment::WellSpent, other, now);
+                let long = u64::from(part.unsigned_abs()) * DAY / A_DAY;
+                person.go_on_feeling(Moment::WellSpent, other, now, long);
             }
             if let Some(person) = other.and_then(|id| self.state.people.get_mut(&id)) {
                 person.remember(by, 3, Deed::ProvidedFor);

@@ -263,11 +263,11 @@ correction.
   better than each of them. *Recommendation:* keep it as the yardstick for changes, and never show it
   to the player: which good matters is theirs to say.
 - **Q35.i15** What does somebody value who earns? *Interim* (after D14.i15 and D8.i12): what does good to
-  family at home first, then to a friend there, then to themselves. A piece does somebody good if they
-  lack it (a bed, a stove), need it for their wish or their work, or are a child and it is something new
-  to play with.
-  The purse knows whose wages lie in it and spends them before savings; at least $50 of somebody's own
-  has to be in a piece for them to feel it. That lasts three days; paying the bills for somebody dear
-  counts for less. Meanwhile work goes better and does not bore them, and whoever the piece is for
-  remembers it of them. Walls, paint and dinners do not count yet. *Recommendation:* keep it, and let a
-  room built for somebody count next.
+  family at home first, then to a friend there, then to themselves. A piece does somebody good if it is
+  a better bed or seat than they have or a stove they lack, if they need it for their wish or their work,
+  if it makes a dull room pleasant, or if they are a child and it is something new to play with. The purse
+  knows whose wages lie in it and spends them before savings. Every $40 of somebody's own that goes into
+  such a piece is felt for a day, up to a week; paying the bills for somebody dear counts for less.
+  Meanwhile work goes better and does not bore them, and whoever the piece is for remembers it of them.
+  Walls, paint and dinners do not count yet. *Recommendation:* keep it, and let a room built for
+  somebody count next.

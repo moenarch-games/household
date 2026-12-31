@@ -105,7 +105,7 @@ fn who_earned_it_is_glad_of_what_does_their_child_good() {
         assert_eq!(it.feels(id, Moment::WellSpent), None);
     }
     // A tool is no toy.
-    let bench = it.world.catalogue().kind_of(&"desk".into()).unwrap();
+    let bench = it.world.catalogue().kind_of(&"workbench".into()).unwrap();
     assert!(!it.world.good_for(it.home, bench, None).contains(&mika));
     // A second one is no news to anybody, and money that is not earned gladdens nobody.
     let kind = it.world.catalogue().kind_of(&"game-table".into()).unwrap();
@@ -120,7 +120,7 @@ fn what_nobody_needs_gladdens_nobody() {
     let mut it = home();
     let teo = it.named("Teo");
     it.purse(3000, &[(teo, 2000)]);
-    let events = it.buy("lamp.floor");
+    let events = it.buy("table.small");
     assert!(!events.iter().any(|e| matches!(e, Event::Provided { .. })));
     assert_eq!(it.feels(teo, Moment::WellSpent), None);
     assert!(it.brought(teo) < 2000, "it is spent all the same");
@@ -170,4 +170,23 @@ fn paid_bills_keep_a_home_and_a_purpose_makes_better_days() {
         job.marks.iter().any(|(mark, _)| *mark == Mark::Purpose)
     };
     assert!(marks(teo));
+}
+
+#[test]
+fn the_more_of_it_is_theirs_the_longer_it_is_felt() {
+    let mut it = home();
+    let (ines, teo) = (it.named("Ines"), it.named("Teo"));
+    it.purse(5000, &[(ines, 300), (teo, 900)]);
+    it.buy("game-table");
+    let now = it.world.state.step;
+    let until = |it: &Home, id: PersonId| {
+        let felt = &it.world.state.people[&id].felt;
+        let felt = felt.iter().find(|felt| felt.what == Moment::WellSpent);
+        felt.unwrap().until - now
+    };
+    let first = until(&it, teo);
+    assert!(first > 2 * until(&it, ines));
+    // The next piece comes on top, but nobody lives on it for longer than a week.
+    it.buy("record-player");
+    assert!(until(&it, teo) > first && until(&it, teo) <= 7 * DAY);
 }

@@ -9,8 +9,8 @@ use crate::family::TIES;
 use crate::grid::{Cell, Spot, length, unit};
 use crate::home::{At, LotId, ObjectId, Thing, ThingId, ThingKind};
 use crate::person::{
-    DAY, DIRE, Deed, FORGETS, HOUR, LOW, MINUTE, Moment, PER_STEP, Person, PersonId, Shun, Trait,
-    Whereabouts,
+    DAY, DIRE, Deed, FORGETS, HOUR, LOW, MINUTE, Moment, PER_STEP, PLEASANT, Person, PersonId,
+    Shun, Trait, Whereabouts,
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
@@ -273,7 +273,7 @@ impl World {
         if dirt >= if person.is(Trait::Careless) { 7 } else { 3 } {
             person.feel(Moment::Mess, None, step);
             person.sees(-1);
-        } else if !plan.rooms[room].outdoors && plan.rooms[room].charm >= 7 {
+        } else if !plan.rooms[room].outdoors && plan.rooms[room].charm >= PLEASANT {
             person.feel(Moment::NiceRoom, None, step);
             person.sees(1);
         }

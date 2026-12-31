@@ -782,6 +782,9 @@ fn play(run: Run) -> Result {
                     },
                     Event::Offered { .. } => "offered to the player",
                     Event::BroughtBack { .. } => "brought back",
+                    Event::Provided { by, .. } if it.ids.contains(&by) => {
+                        "glad of what they earned"
+                    }
                     Event::Furnished { household, kind } => {
                         let home = &it.world.state.households[&household].name;
                         text += &format!("    {home} bought {kind:?} on day {}\n", it.world.day());

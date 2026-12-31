@@ -59,7 +59,7 @@ no way of living that suits everybody).
   good spirits and able gets on, earns more and is asked for more. You choose the line, and short,
   full or long days: money against time for everything else.
 - **Wages are for something.** Whoever brought the money home is glad when it goes into something that
-  does somebody they love good: a bed, a game for the child, what the others need for their wishes. They
+  does somebody they love good: a better bed, a game for the child, a pleasant room, what they wish for. They
   know what they work for, and work goes better. So it does when their wages keep the family's home. Money
   that only lies in the purse gladdens nobody. The shop says whom a piece is good for and who would be glad.
 - **Skills grow and fade.** Cooking, painting, learning, music, woodwork and gardening change what comes

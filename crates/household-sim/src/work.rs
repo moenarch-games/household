@@ -173,6 +173,8 @@ pub enum Mark {
     Able,
     /// They know too little for what they do.
     Unable,
+    /// They know what they work for.
+    Purpose,
     LongDay,
     ShortDay,
     Missed,
@@ -335,6 +337,9 @@ impl World {
                 -12..0 => marks.push((Mark::Unable, -2)),
                 _ => marks.push((Mark::Unable, -5)),
             }
+        }
+        if person.has_purpose() {
+            marks.push((Mark::Purpose, 2));
         }
         match job.hours {
             Hours::Long => marks.push((Mark::LongDay, 2)),

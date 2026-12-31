@@ -199,6 +199,10 @@ pub enum Moment {
     Harvested,
     /// A circle wants them no more.
     CastOut,
+    /// Their wages went into something that does good to somebody dear, or to themselves.
+    WellSpent,
+    /// Their wages paid the bills of a home they share with somebody dear.
+    KeptHome,
     /// Something good came to the family: a couple, a wedding, a child, a child grown up.
     Family,
     /// They are no couple any more.
@@ -252,6 +256,9 @@ impl Moment {
             Self::Heard => (7, 12),
             Self::Harvested => (6, 14),
             Self::CastOut => (-14, 96),
+            Self::WellSpent => (9, 72),
+            // From Sunday into the first day of work, which is a Tuesday for some.
+            Self::KeptHome => (4, 54),
             Self::Family => (12, 72),
             Self::Parted => (-14, 96),
         }
@@ -375,6 +382,8 @@ pub enum Deed {
     PutInAWord,
     /// Was at the same work that day.
     WorkedTogether,
+    /// Worked for something that did them good.
+    ProvidedFor,
     /// Made music it was good to listen to.
     PlayedWell,
     /// Practised where they had to hear it.
@@ -403,6 +412,7 @@ impl Deed {
                 | Self::LentSomething
                 | Self::PutInAWord
                 | Self::WorkedTogether
+                | Self::ProvidedFor
                 | Self::PlayedWell
                 | Self::PlayedTogether
                 | Self::MetInCircle

@@ -3,7 +3,7 @@
 
 use crate::catalogue::Service;
 use crate::home::{HouseholdId, LotId, Object, ObjectId};
-use crate::person::{DAY, HOUR, Moment};
+use crate::person::{DAY, HOUR, Moment, PersonId};
 use crate::work::Job;
 use crate::world::{Event, World};
 use serde::{Deserialize, Serialize};
@@ -98,12 +98,21 @@ impl World {
             .sum()
     }
 
-    /// Money comes in.
-    pub(crate) fn earn(&mut self, household: HouseholdId, amount: i32, sold: bool) {
+    /// Money comes in, by whose work.
+    pub(crate) fn earn(
+        &mut self,
+        household: HouseholdId,
+        by: Option<PersonId>,
+        amount: i32,
+        sold: bool,
+    ) {
         let Some(home) = self.state.households.get_mut(&household) else {
             return;
         };
         home.money += amount;
+        if let Some(by) = by {
+            *home.brought.entry(by).or_default() += amount;
+        }
         if sold {
             home.weeks[0].sales += amount;
         } else {
@@ -160,7 +169,6 @@ impl World {
             };
             let due = bill + home.owed;
             let paid = due.min(home.money.max(0));
-            home.money -= paid;
             home.owed = due - paid;
             home.weeks[0].bills += bill;
             home.since = (home.owed > 0).then(|| home.since.unwrap_or(day));
@@ -170,17 +178,25 @@ impl World {
                 amount: paid,
                 owed,
             });
+            let parts = self.spend(id, paid);
+            if owed == 0 {
+                self.kept_home(id, &parts);
+            }
         }
     }
 
     /// Whatever the purse can spare goes to what is owed, every morning.
     fn pay_back(&mut self) {
-        for home in self.state.households.values_mut() {
+        let all: Vec<HouseholdId> = self.state.households.keys().copied().collect();
+        for id in all {
+            let home = &self.state.households[&id];
             let paid = home.owed.min((home.money - KEPT).max(0));
-            home.money -= paid;
-            home.owed -= paid;
-            if home.owed == 0 {
-                home.since = None;
+            self.spend(id, paid);
+            if let Some(home) = self.state.households.get_mut(&id) {
+                home.owed -= paid;
+                if home.owed == 0 {
+                    home.since = None;
+                }
             }
         }
     }

@@ -906,7 +906,7 @@ impl Hud {
             return;
         };
         let wide = 400.0_f32.min(size.x - 20.0);
-        let tall = 288.0 + shown.people.len() as f32 * 19.0;
+        let tall = 307.0 + shown.people.len() as f32 * 19.0;
         let at = Vec2::new((size.x - wide) / 2.0, 74.0);
         self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
         let pen = at + Vec2::new(14.0, 0.0);
@@ -998,6 +998,8 @@ impl Hud {
             home.eager
         );
         self.fitted(&line, pen + Vec2::new(0.0, 243.0), 13.0, room, ink(0.8));
+        let line = words::brought(sim, home);
+        self.fitted(&line, pen + Vec2::new(0.0, 262.0), 13.0, room, ink(0.8));
         let label = Vec2::new(pen.x, at.y + 205.0);
         self.text("House rules", label, 13.0, ink(0.8));
         for (i, rule) in Rule::ALL.into_iter().enumerate() {
@@ -1010,11 +1012,11 @@ impl Hud {
         self.fitted(line, pen + Vec2::new(0.0, 226.0), 12.0, room, ink(0.6));
         self.text(
             "What they want",
-            pen + Vec2::new(0.0, 268.0),
+            pen + Vec2::new(0.0, 287.0),
             13.0,
             ink(0.55),
         );
-        let mut y = at.y + 274.0;
+        let mut y = at.y + 293.0;
         for &id in &shown.people {
             let Some((person, wished)) = sim.person(id).and_then(|p| Some((p, p.wish?))) else {
                 continue;
@@ -1287,7 +1289,7 @@ impl Hud {
         );
         let rows = tabs.len().div_ceil(3) as f32;
         let top = 34.0 + rows * 28.0;
-        let entries = self.shelf(sim, build, &groups);
+        let entries = self.shelf(sim, shown.home, build, &groups);
         let pages = entries.len().div_ceil(PAGE).max(1);
         let page = build.page.min(pages - 1);
         let here: Vec<_> = entries.into_iter().skip(page * PAGE).take(PAGE).collect();
@@ -1486,6 +1488,7 @@ impl Hud {
     fn shelf(
         &self,
         sim: &World,
+        home: HouseholdId,
         build: &Building,
         groups: &[String],
     ) -> Vec<((String, String), String, Tool, Option<[u8; 3]>)> {
@@ -1564,7 +1567,7 @@ impl Hud {
                     let tool = Tool::Piece(kind.key.clone());
                     all.push((
                         (kind.name.clone(), price(kind.price)),
-                        kind.blurb.clone(),
+                        words::good_for(sim, home, kind).unwrap_or_else(|| kind.blurb.clone()),
                         tool,
                         None,
                     ));

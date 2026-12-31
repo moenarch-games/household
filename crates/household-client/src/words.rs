@@ -1,7 +1,7 @@
 //! What is said about people and things: what somebody is doing, what comes next, why, and what
 //! troubles them. Always on the screen, so short.
 
-use household_sim::catalogue::{Need, Service, Skill};
+use household_sim::catalogue::{Kind, Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
 use household_sim::evening::{Held, Thanks};
 use household_sim::family::Kin;
@@ -18,7 +18,7 @@ use household_sim::wish::{
     ABROAD, CHARM, CLOSE, CONCERTS, DINNERS, EVENINGS, GOOD, PICTURES, Wish,
 };
 use household_sim::work::{Hours, Line, Mark};
-use household_sim::world::World;
+use household_sim::world::{Household, World};
 
 pub fn need(need: Need) -> &'static str {
     match need {
@@ -104,6 +104,8 @@ fn moment(what: Moment) -> &'static str {
         Moment::Harvested => "brought in a harvest",
         Moment::CastOut => "was cast out",
         Moment::Family => "is glad for the family",
+        Moment::WellSpent => "knows what they work for",
+        Moment::KeptHome => "keeps a home for those they love",
         Moment::Parted => "is alone again",
     }
 }
@@ -258,6 +260,7 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::WantedMoney => "wanted money for it",
         Deed::PutInAWord => "spoke for them at work",
         Deed::WorkedTogether => "days at the same work or school",
+        Deed::ProvidedFor => "worked for something of theirs",
         Deed::PlayedWell => "plays well for them",
         Deed::PlayedBadly => "practises in their ears",
         Deed::PlayedTogether => "played together",
@@ -312,6 +315,48 @@ pub fn closed(because: Closed) -> &'static str {
         Closed::TooOften => "it is their turn to be asked",
         Closed::Disliked => "they are not liked there",
         Closed::Full => "there are guests enough",
+    }
+}
+
+/// "Ines", "Ines and Teo", "Ines, Teo and Marlo".
+fn names(world: &World, all: &[PersonId]) -> String {
+    let name = |id: &PersonId| world.person(*id).map_or("somebody", |p| p.name.as_str());
+    match all {
+        [] => "nobody".into(),
+        [one] => name(one).into(),
+        [first @ .., last] => {
+            let first: Vec<&str> = first.iter().map(name).collect();
+            format!("{} and {}", first.join(", "), name(last))
+        }
+    }
+}
+
+/// Whom of a household a piece would do good, and who would be glad to have earned it.
+pub fn good_for(world: &World, household: HouseholdId, kind: &Kind) -> Option<String> {
+    let good = world.good_for(household, kind, None);
+    if good.is_empty() {
+        return None;
+    }
+    let glad = world.would_gladden(household, kind);
+    let glad: Vec<PersonId> = glad.into_iter().map(|(by, _)| by).collect();
+    let good = format!("Good for {}", names(world, &good));
+    Some(if glad.is_empty() {
+        good
+    } else {
+        format!("{good}; gladdens {}", names(world, &glad))
+    })
+}
+
+/// What they have brought home that still lies in the purse.
+pub fn brought(world: &World, home: &Household) -> String {
+    let each = home.brought.iter().filter(|(_, by)| **by > 0);
+    let each: Vec<String> = each
+        .map(|(id, by)| format!("{} ${by}", names(world, &[*id])))
+        .collect();
+    if each.is_empty() {
+        "Nothing they have earned lies in the purse".into()
+    } else {
+        format!("Earned and not yet spent: {}", each.join(", "))
     }
 }
 
@@ -397,6 +442,7 @@ fn mark(mark: Mark) -> &'static str {
         Mark::Cheerful => "cheerful",
         Mark::Low => "in low spirits",
         Mark::Able => "able",
+        Mark::Purpose => "knows what for",
         Mark::Unable => "knows too little",
         Mark::LongDay => "a long day",
         Mark::ShortDay => "a short day",

@@ -1416,7 +1416,7 @@ impl World {
             }
         }
         let amount = self.fetches(person.household, price).max(1);
-        self.earn(person.household, amount, true);
+        self.earn(person.household, Some(id), amount, true);
         self.sell_made(person.household);
         person.feel(Moment::Sold, None, step);
         self.tell(Event::Sold {
@@ -1470,13 +1470,13 @@ impl World {
             return;
         };
         let paid = price.min(home.money.max(0));
-        home.money -= paid;
         home.weeks[0].food += price;
         // Nobody goes hungry: the shop writes the rest down.
         if paid < price {
             home.owed += price - paid;
             home.since.get_or_insert(day);
         }
+        self.spend(household, paid);
     }
 
     /// Minutes of doing something make somebody better at it: the first steps are the quick ones,

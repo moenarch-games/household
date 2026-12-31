@@ -260,10 +260,9 @@ impl World {
             maker.feel(Moment::Valued, None, now);
         }
         if terms == Terms::Sell {
-            if let Some(home) = self.state.households.get_mut(&to) {
-                home.money -= price;
-            }
-            self.earn(from, price, true);
+            self.spend(to, price);
+            let ours = self.person(made.by).is_some_and(|p| p.household == from);
+            self.earn(from, ours.then_some(made.by), price, true);
         }
         self.tell(Event::Handed {
             from,

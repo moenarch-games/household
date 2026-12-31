@@ -287,6 +287,7 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Offered { .. }
         | Event::BroughtBack { .. }
         | Event::Furnished { .. }
+        | Event::Provided { .. }
         | Event::Paid { .. }
         | Event::Sold { .. }
         | Event::Bills { .. }

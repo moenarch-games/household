@@ -290,13 +290,13 @@ impl World {
         }
         if moves == Some(id) {
             let children = self.brings(id, person.household);
-            self.bring_share(person.household, theirs, true);
+            self.bring_share(id, person.household, theirs, true);
             self.move_in(person, theirs);
             self.move_children(children, theirs);
         } else if let Some(who) = moves {
             let ours = person.household;
             let children = self.brings(who, theirs);
-            self.bring_share(theirs, ours, false);
+            self.bring_share(who, theirs, ours, false);
             if let Some(mut other) = self.state.people.remove(&who) {
                 self.stop(who, &mut other);
                 other.queue.clear();
@@ -319,15 +319,19 @@ impl World {
     }
 
     /// Whoever moves out takes their share of the purse along.
-    fn bring_share(&mut self, from: HouseholdId, to: HouseholdId, is_out: bool) {
+    fn bring_share(&mut self, who: PersonId, from: HouseholdId, to: HouseholdId, is_out: bool) {
         let heads = self.members(from).count() as i32 + i32::from(is_out);
         let homes = &mut self.state.households;
-        let share = homes
-            .get(&from)
-            .map_or(0, |home| home.money.max(0) / heads.max(1));
-        for (id, by) in [(from, -share), (to, share)] {
-            if let Some(home) = homes.get_mut(&id) {
-                home.money += by;
+        let Some(old) = homes.get_mut(&from) else {
+            return;
+        };
+        let share = old.money.max(0) / heads.max(1);
+        old.money -= share;
+        let brought = old.brought.remove(&who).unwrap_or(0).min(share);
+        if let Some(new) = homes.get_mut(&to) {
+            new.money += share;
+            if brought > 0 {
+                new.brought.insert(who, brought);
             }
         }
     }

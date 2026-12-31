@@ -209,7 +209,7 @@ impl World {
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
-        let able = out && person.job.as_ref().is_some_and(Job::is_able);
+        let able = out && (person.has_purpose() || person.job.as_ref().is_some_and(Job::is_able));
         for (need, percent) in WEARS {
             let traits = person.traits.iter().map(|t| t.wears(need));
             let mut wears = traits.fold(percent * 100, |all, by| all * by / 100);
@@ -221,7 +221,7 @@ impl World {
                 // Colleagues are company; others in the room keep one from being lonely, no more.
                 Need::Company if out => -400,
                 Need::Company if with => 0,
-                // Whoever is good at what they do there is not bored by it.
+                // Whoever is good at what they do there, or knows what for, is not bored by it.
                 Need::Fun if able => 0,
                 // There is a canteen and a washroom at work.
                 Need::Food | Need::Toilet | Need::Fun if out => wears / 2,
@@ -445,7 +445,7 @@ impl World {
         if let Some(amount) = person.job.as_ref().map(Job::wage) {
             // School pays nothing.
             if amount > 0 {
-                self.earn(person.household, amount, false);
+                self.earn(person.household, Some(id), amount, false);
                 person.feel(Moment::Paid, None, self.state.step);
                 self.tell(Event::Paid { person: id, amount });
             }

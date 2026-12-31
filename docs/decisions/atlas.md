@@ -311,4 +311,5 @@ correction.
   the afternoon nobody of a home that celebrates goes out for company, and its people are not to be had for
   another evening, but by family of whoever is celebrated.
   Nobody there eats from three on until there is the cake, and it is not begun before everybody is home, or six.
+  Relatives elsewhere keep a birthday's evening free, may drop in from five on, and stay for the cake.
   *Recommendation:* keep it, and leave out presents from a shop: what one makes says more.

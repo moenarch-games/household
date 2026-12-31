@@ -119,6 +119,32 @@ impl World {
             || person.holds_dear(other) && self.thinks_of_day(id, person, other)
     }
 
+    /// Whether somebody of a household is dear to them and has their day, and is there or will be:
+    /// from five on one waits for them, and for the cake.
+    pub(crate) fn is_day_there(&self, id: PersonId, person: &Person, host: HouseholdId) -> bool {
+        let home = self.home_of(host);
+        let late = self.minute() / 60 >= BAKES;
+        self.members(host).any(|(other, them)| {
+            (late || them.lot() == home && home.is_some())
+                && person.holds_dear(other)
+                && self.thinks_of_day(id, person, other)
+        })
+    }
+
+    /// Whether somebody keeps a day free, as one of their family elsewhere has their birthday. The
+    /// careless have not thought of it.
+    pub(crate) fn keeps_free(&self, person: &Person, day: u64, for_whom: HouseholdId) -> bool {
+        !person.is(Trait::Careless)
+            && person.kin.keys().any(|&other| {
+                person.holds_dear(other)
+                    && self.person(other).is_some_and(|them| {
+                        them.household != person.household
+                            && them.household != for_whom
+                            && them.feast_on(day) == Some(Feast::Birthday)
+                    })
+            })
+    }
+
     /// Says what day is coming: the morning before, and early on the day itself.
     pub(crate) fn hour_of_feasts(&mut self) {
         let ahead = match self.state.step / HOUR % 24 {

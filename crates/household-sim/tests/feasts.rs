@@ -296,5 +296,5 @@ fn a_sister_is_drawn_there_on_the_day() {
         println!("{seed}: {} thought of it, cake {}", it.by.len(), it.cake);
         came += u32::from(it.by.contains(&juna));
     }
-    assert!(came >= 2, "she came in {came} of 6 streets");
+    assert!(came >= 4, "she came in {came} of 6 streets");
 }

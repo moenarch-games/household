@@ -27,7 +27,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 

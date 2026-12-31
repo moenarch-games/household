@@ -6,6 +6,8 @@ pub enum Kept {
     Options,
     /// The neighbourhood as it was left.
     World,
+    /// How far the player has come with the tutorial.
+    Guide,
 }
 
 pub use place::{clear, read, write};
@@ -18,6 +20,7 @@ mod place {
     fn path(what: Kept) -> Option<PathBuf> {
         let (variable, folder, file) = match what {
             Kept::Options => ("XDG_CONFIG_HOME", ".config", "options.json"),
+            Kept::Guide => ("XDG_CONFIG_HOME", ".config", "tutorial.json"),
             Kept::World => ("XDG_DATA_HOME", ".local/share", "world.json"),
         };
         let root = std::env::var_os(variable).map(PathBuf::from);
@@ -60,6 +63,7 @@ mod place {
         match what {
             Kept::Options => "household.options",
             Kept::World => "household.world",
+            Kept::Guide => "household.tutorial",
         }
     }
 

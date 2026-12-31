@@ -50,6 +50,10 @@ What people need and live for (owner, 2026-12-31, in one conversation):
 - **D14.i15** What work is for: money is to matter more, and "the breadwinner should get good feeling when
   his money is spent on things he values. Because it reinforces his purpose".
 - **D15.i19** Relatives who live elsewhere expect to be visited (the owner chose "A" from three proposals).
+- **D16.i21** Children get a body, clothes and movements of their own (the owner chose "B" from three
+  proposals).
+- **D17.i22** A tutorial: "some very basic tutorial. We should be able to start with 3-5 mechanics and then
+  we should introduce a new one when needed, but not faster than every 5 minutes".
 
 That is all the owner has said about this game. What follows from it is written as questions.
 
@@ -228,9 +232,9 @@ correction.
   dislike each other part, and share the home until somebody marries elsewhere. A married couple can
   have a child, born or adopted, who comes after three days, old enough for school: the first years are
   passed over. Four weeks later they are grown up, with one trait of a parent's and one that the rules of
-  the home have left. Children go to school, cannot cook or earn, and are drawn as smaller grown-ups with
-  a larger head. A parent never turns from their child. *Recommendation:* bodies and clothes of their own
-  for children next, then the first years.
+  the home have left. Children go to school, cannot cook or earn, and have one body between them, whatever
+  they grow into. A parent never turns from their child. *Recommendation:* keep it, and the first years
+  later.
 - **Q34.i13** Who may become a couple? *Interim:* grown-up people who are not related and have nobody.
   Whoever was a child in this game finds somebody only among those who were children at the same time and
   in another home, never among those who were grown up then. Nobody of a home that is played becomes a
@@ -285,3 +289,11 @@ correction.
   both good. On the seventh the game says so. After that they miss each other, and think a little less of
   each other every night, up to a limit. It holds for both, whosever fault it is, and only while they do
   not dislike each other. Among relatives nobody counts who owes whom. *Recommendation:* keep it.
+- **Q38.i22** What does a new player meet first, and what later? *Interim* (after D17.i22): four things at
+  the start: looking round, choosing somebody, telling them something, and time. Then seven, each when the
+  home calls for it: wishes, building, the money, the neighbours, getting on at work, circles, and families.
+  Five minutes of playing at least lie between two of them; time that is paused does not count. What nothing
+  calls for comes after twelve all the same, so that nothing stays hidden. Until its turn a thing has no
+  button, but the game goes on by all its rules: bills are due and neighbours call. It can be skipped at any
+  time and begun again in *Help*, and belongs to the player, so a new game does not start it over.
+  *Recommendation:* keep it, and watch somebody new play before adding more to it.

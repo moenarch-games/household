@@ -121,6 +121,11 @@ try {
   if (zone(loaded, "Help") && loaded.help) await press("Help");
   await picture("home");
 
+  // Somebody new starts with the tutorial: what comes later has no button yet. Then everything at once.
+  check("the tutorial does not begin", loaded.begins === 4 && !zone(loaded, "Build") && !zone(loaded, "Street") && !zone(loaded, "Purse"));
+  await press("Teach(false)");
+  await until("every button", (s) => !s.begins && zone(s, "Build") && zone(s, "Street") && zone(s, "Purse"));
+
   // Somebody is told to do something and does it: short things first, for work calls at eight.
   const who = loaded.people.find((p) => p.at) ?? loaded.people[0];
   // Pressing the one who is selected already would make the camera follow them.
@@ -161,15 +166,16 @@ try {
   await page.mouse.move(480, 300);
   for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 400);
   await until("the whole lot", (s) => s.tiles[deep - 1].every(([, top]) => top < 500), 20);
-  // The camera comes to rest slowly, and a corner is only where it was said to be once it has.
-  let last = "";
-  let still = 0;
+  // The camera comes to rest slowly, and a corner is only where it was said to be once it has. A frame can take
+  // longer than it is until the next look: only another frame that shows the same says that it rests.
+  let [last, drawn, still] = ["", -1, 0];
   await until("the camera at rest", (s) => {
+    if (s.seconds === drawn) return false;
     const now = JSON.stringify(s.tiles);
     still = now === last ? still + 1 : 0;
-    last = now;
-    return still >= 4;
-  }, 30);
+    [last, drawn] = [now, s.seconds];
+    return still >= 3;
+  }, 90);
   await page.mouse.move(...(await corner(4, deep - 1)));
   await page.mouse.down();
   await page.mouse.move(...(await corner(6, deep - 1)), { steps: 3 });

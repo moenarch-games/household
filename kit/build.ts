@@ -19,12 +19,12 @@ const [{ GLTF_RESOURCES_BUNDLE_PROFILE }, { storeAssetObject }, { configuredBlen
 ]);
 const { buildKitPart, documentBounds, exportKitBundle, ktx2Assets, triangles } = bundle;
 
-const FIGURES = { woman: "Superhero_Female_FullBody", man: "Superhero_Male_FullBody" };
+const FIGURES = { woman: "Superhero_Female_FullBody", man: "Superhero_Male_FullBody", child: "Superhero_Male_FullBody" };
 /** The most triangles of a piece, by the start of its name; the longest start counts. A room is seen from 6 to 20 m. */
 const TRIANGLES: Record<string, number> = {
   "": 3000, wall: 20, floor: 600, bed: 8000, sofa: 6000, armchair: 4500, bookshelf: 7500, shower: 8000, "garden.tree": 9000, "garden.hedge": 3500, prop: 900,
   piano: 4500, desk: 3800, "game-table": 3500, "stove.tiled": 5500, "vegetable-bed": 7000, "apple-tree": 5000,
-  person: 3000, "person.woman.skin": 4800, "person.man.skin": 4800,
+  person: 3000, "person.woman.skin": 4800, "person.man.skin": 4800, "person.child.skin": 4800,
 };
 /** What the kit may weigh, in megabytes. */
 const HEAVY = 14;

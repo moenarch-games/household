@@ -17,6 +17,7 @@ render-engine-kits.workspace = true
 render-engine-animation.workspace = true
 input-bindings-core.workspace = true
 settings-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # The HUD's font: glyphs rasterized into an atlas, metrics for layout.
 fontdue = "0.9.5"

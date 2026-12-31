@@ -205,6 +205,7 @@ mod tests {
     use super::*;
     use crate::figure::clip;
     use household_sim::Catalogue;
+    use household_sim::family::{OUTFITS, child_look, grown_look};
 
     #[test]
     fn the_kit_has_a_model_for_all_there_is_and_every_movement() {
@@ -212,12 +213,42 @@ mod tests {
         for kind in Catalogue::own().kinds.values() {
             let model = kind.shape.model.as_str();
             assert!(kit.pieces.contains_key(model), "{model}");
-            for (offer, body) in (kind.offers.iter())
-                .flat_map(|offer| ["person.woman", "person.man"].map(|body| (offer, body)))
-            {
+            for (offer, body) in (kind.offers.iter()).flat_map(|offer| {
+                ["person.woman", "person.man", "person.child"].map(|body| (offer, body))
+            }) {
                 let name = clip(offer.movement, None);
                 let found = kit.clips[body].iter().any(|clip| clip.name() == name);
                 assert!(found, "{body} cannot {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn everything_a_child_wears_is_there_and_so_is_what_they_grow_into() {
+        let kit = read(Encoding::Rgba8).unwrap();
+        let has = |look: &household_sim::person::Look| {
+            let body = look.body.as_str().replace("body.", "person.");
+            for piece in ["skin", "face"]
+                .into_iter()
+                .chain(look.wears.iter().map(|(key, _)| key.as_str()))
+            {
+                let name = format!("{body}.{piece}");
+                assert!(kit.pieces.contains_key(&name), "{name}");
+            }
+        };
+        for hair in ["hair.short", "hair.bun", "hair.curls"] {
+            for outfit in OUTFITS {
+                let mut look = child_look(
+                    [200, 160, 130],
+                    (hair, [60, 40, 30]),
+                    [90, 140, 170],
+                    outfit,
+                );
+                has(&look);
+                for body in ["body.woman", "body.man"] {
+                    look = grown_look(&look, body);
+                    has(&look);
+                }
             }
         }
     }

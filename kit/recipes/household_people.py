@@ -1,4 +1,4 @@
-"""Household's people (kit/README.md): a woman and a man in everyday clothes, and what they do all day.
+"""Household's people (kit/README.md): a woman, a man and a child in everyday clothes, and what they do all day.
 
 The bodies are the CC0 Quaternius Universal Base Characters (``superhero-female-fullbody``, ``superhero-male-fullbody``),
 made less heroic: narrower shoulders, slimmer limbs, a slightly larger head, arms at rest beside the body. Clothes are
@@ -11,7 +11,11 @@ the kit's furniture: the seat is at ``SEAT``, a worktop at 0.92 with its things 
 0.38 ahead of the hips. ``hold`` is a joint in the right hand whose own frame is the held thing's, so a pot stands level
 on the hob while the hand stirs in it. Somebody lies with the back on height 0, the head to -Z.
 
-``arguments`` are the schema version and ``figure`` (``woman`` or ``man``). The output has the nodes ``person.<figure>.<piece>`` and
+The child is made from the man's body, with a child's proportions, a round face and nothing of his build. It is dressed
+and posed as large as the others and made smaller at the very end (``SIZE``); what it does at the furniture is asked for in
+the furniture's own measures (``R``), and on a chair its feet do not reach the floor.
+
+``arguments`` are the schema version and ``figure`` (``woman``, ``man`` or ``child``). The output has the nodes ``person.<figure>.<piece>`` and
 ``person.<figure>.clips`` on one skeleton, and one animation per clip.
 """
 import base64
@@ -29,6 +33,10 @@ from mathutils.bvhtree import BVHTree
 RECIPE = "household-people-v1"
 FPS = 12
 SEAT = 0.45
+# How large a figure is made in the end. A child of eight or so is 1.27 m tall.
+SIZE = {"woman": 1.0, "man": 1.0, "child": 0.71}
+# While a figure is posed: how many of its metres the furniture's are, the seat in them, and whether it is a child.
+R = {"k": 1.0, "seat": SEAT, "child": False}
 C, K = {}, {}
 PURE = (1.0, 1.0, 1.0)
 X, Y, Z = np.eye(3)
@@ -38,9 +46,13 @@ PROPORTIONS = {
     "woman": {"Head": (1.10, 1.08, 1.08), "hand": (0.86, 0.94, 0.86), "thigh": (0.95, 1, 0.95), "calf": (0.94, 1, 0.94), "pelvis": (0.95, 1, 1), "upperarm": (0.94, 1, 0.94)},
     "man": {"Head": (1.08, 1.07, 1.06), "neck_01": (0.88, 1, 0.92), "clavicle": (0.95, 0.80, 0.95), "spine_03": (0.88, 1, 0.92), "spine_02": (0.93, 1, 0.95), "hand": (0.90, 0.94, 0.90),
             "upperarm": (0.84, 0.97, 0.84), "lowerarm": (0.86, 0.97, 0.86), "thigh": (0.90, 1, 0.90), "calf": (0.88, 1, 0.88)},
+    "child": {"Head": (1.72, 1.56, 1.66), "neck_01": (0.86, 0.55, 0.90), "clavicle": (0.85, 0.66, 0.85), "spine_03": (0.78, 0.92, 0.90), "spine_02": (0.88, 0.92, 0.98), "spine_01": (1.0, 0.92, 1.04),
+              "pelvis": (0.92, 0.92, 0.96), "hand": (0.98, 0.90, 0.98), "upperarm": (0.80, 0.84, 0.80), "lowerarm": (0.88, 0.84, 0.88), "thigh": (0.88, 0.88, 0.88), "calf": (0.90, 0.88, 0.90)},
 }
+# How much larger than the others' a figure's face is, before it is made smaller as a whole.
+FACE = {"woman": 1.0, "man": 1.0, "child": 1.58}
 # Where the lips meet, from the middle of the eyes.
-MOUTH = {"woman": -0.0745, "man": -0.0805}
+MOUTH = {"woman": -0.0745, "man": -0.0805, "child": -0.1130}
 # How far the arms come down from the source's T.
 REST_ARM = math.radians(66)
 
@@ -127,6 +139,7 @@ class Body:
 
     def reshape(self):
         """Other proportions, and the arms down."""
+        ground = self.meshes["skin"]["V"][:, 2].min()
         scales = PROPORTIONS[self.figure]
         full, bare = np.zeros_like(self.B), np.zeros_like(self.B)
         for i, name in enumerate(self.names):
@@ -158,6 +171,11 @@ class Body:
         for part in self.meshes.values():
             part["V"] = skinned(part, move)
         self.B = bare
+        if self.figure == "child":  # shorter legs stand on the ground as well
+            ground -= self.meshes["skin"]["V"][:, 2].min()
+            self.B[:, 2, 3] += ground
+            for part in self.meshes.values():
+                part["V"][:, 2] += ground
         self.soften()
 
     def soften(self):
@@ -169,21 +187,86 @@ class Body:
         trunk, limbs = some("spine", "clavicle", "pelvis"), some("thigh", "calf", "upperarm", "lowerarm")
         much = smoothed(V, skin["F"], 90)
         little = smoothed(V, skin["F"], 14)
-        a, b = (trunk * ahead * (0.75 if self.figure == "woman" else 0.6))[:, None], (np.clip(limbs + trunk, 0, 1) * 0.8)[:, None]
+        child = self.figure == "child"
+        a, b = (trunk * (1.0 if child else ahead) * {"woman": 0.75, "man": 0.6, "child": 0.9}[self.figure])[:, None], (np.clip(limbs + trunk, 0, 1) * (1.0 if child else 0.8))[:, None]
         V = V * (1 - b) + little * b
         V = V * (1 - a) + much * a
         eyes = self.meshes["eyes"]["V"]
         ey, ez = eyes[:, 1].min(), (eyes[:, 2].min() + eyes[:, 2].max()) / 2
-        front = np.clip((ey + 0.05 - V[:, 1]) / 0.03, 0, 1)
-        V[:, 2] += 0.0055 * np.exp(-(((np.abs(V[:, 0]) - 0.024) / 0.010) ** 2 + ((V[:, 2] - ez - MOUTH[self.figure]) / 0.012) ** 2)) * front
+        h = FACE[self.figure]
+        front = np.clip((ey + 0.05 * h - V[:, 1]) / (0.03 * h), 0, 1)
+        V[:, 2] += 0.0055 * h * np.exp(-(((np.abs(V[:, 0]) - 0.024 * h) / (0.010 * h)) ** 2 + ((V[:, 2] - ez - MOUTH[self.figure]) / (0.012 * h)) ** 2)) * front
+        if child:
+            V = self.round_face(V, W, ey, ez, h)
+            V, self.meshes["eyes"]["V"] = (self.wide_eyed(points, ey, ez, h) for points in (V, eyes))
         skin["V"] = V
         # Level brows, a little thinner. Those of the woman's source hold her lashes too, which stay.
         P = self.meshes["brows"]["V"]
         for side in (-1, 1):
-            on = (P[:, 0] * side > 0) & (P[:, 2] > ez + 0.014)
+            on = (P[:, 0] * side > 0) & (P[:, 2] > ez + 0.014 * h)
             x, z = np.abs(P[on, 0]), P[on, 2]
             slope, level = np.polyfit(x, z, 1)
             P[on, 2] = (z - slope * x - level) * 0.72 - 0.06 * (x - x.mean()) + slope * x.mean() + level + 0.001
+        if child:
+            self.meshes["brows"] = self.fine_brows(ey, ez, h)
+
+    def fine_brows(self, ey, ez, h):
+        """Two thin arches on the skin, in place of the source's."""
+        tree, V, F, steps = tree_of(self.meshes["skin"]), [], [], 9
+        for side in (-1, 1):
+            for k in range(steps):
+                u = k / (steps - 1)
+                x, z = side * (0.0135 + 0.0315 * u) * h, ez + (0.0285 + 0.0055 * math.sin(math.pi * min(1, u * 1.15) * 0.8) - 0.0035 * u) * h
+                half = (0.0024 - 0.0013 * u) * h
+                for up in (-half, half):
+                    hit, normal, _, _ = tree.ray_cast(Vector((x, ey - 0.2, z + up)), Vector((0, 1, 0)))
+                    V.append(np.array(hit + normal * 0.0016 * h))
+                if k:
+                    a = len(V) - 4
+                    quad = (a, a + 2, a + 3, a + 1) if side > 0 else (a, a + 1, a + 3, a + 2)
+                    F += [(quad[0], quad[1], quad[2]), (quad[0], quad[2], quad[3])]
+        W = np.zeros((len(V), len(self.names)))
+        W[:, self.at["Head"]] = 1
+        return {"V": np.array(V), "F": np.array(F, int), "W": W}
+
+    def wide_eyed(self, V, ey, ez, h):
+        """Opens the eyes: what is round them moves away from their middle."""
+        V = V.copy()
+        eyes = self.meshes["eyes"]["V"]
+        ahead = np.clip((ey + 0.05 * h - V[:, 1]) / (0.02 * h), 0, 1)
+        for side in (-1, 1):
+            eye = eyes[eyes[:, 0] * side > 0]
+            x, z = (eye[:, 0].min() + eye[:, 0].max()) / 2, ez
+            dx, dz = V[:, 0] - x, V[:, 2] - z
+            near = np.exp(-((dx / (0.030 * h)) ** 4 + (dz / (0.024 * h)) ** 4)) * ahead
+            V[:, 0] += 0.10 * dx * near
+            V[:, 2] += 0.72 * dz * near
+        return V
+
+    def round_face(self, V, W, ey, ez, h):
+        """A child's face: the source's brow, jaw and cheekbones go, the cheeks are full and the chin is small."""
+        head = np.clip(W[:, self.at["Head"]], 0, 1)
+        soft = smoothed(V, self.meshes["skin"]["F"], 26)
+        z = (V[:, 2] - ez) / h
+        # The eyes' surroundings and the lips keep their shape.
+        near = np.exp(-(((np.abs(V[:, 0]) / h - 0.032) / 0.020) ** 2 + (z / 0.014) ** 2)) + np.exp(-((V[:, 0] / h / 0.026) ** 2 + ((V[:, 2] - ez - MOUTH[self.figure]) / h / 0.012) ** 2))
+        much = (head * np.clip(1 - 1.3 * near, 0, 1) * np.where(V[:, 1] < ey + 0.10 * h, 0.75, 0.3))[:, None]
+        V = V * (1 - much) + soft * much
+        ahead = np.clip((ey + 0.075 * h - V[:, 1]) / (0.05 * h), 0, 1) * head
+        # Shorter below the mouth, and full beside it.
+        below = np.clip((MOUTH[self.figure] / h - 0.004 - z) / 0.03, 0, 1) * head
+        V = V.copy()
+        V[:, 2] += 0.010 * h * below
+        V[:, 1] += 0.006 * h * below * ahead
+        cheek = np.exp(-(((np.abs(V[:, 0]) / h - 0.046) / 0.020) ** 2 + ((z + 0.052) / 0.024) ** 2)) * ahead
+        V[:, 0] += np.sign(V[:, 0]) * 0.0065 * h * cheek
+        V[:, 1] -= 0.0045 * h * cheek
+        # A small nose that points up a little.
+        nose = np.exp(-((V[:, 0] / h / 0.016) ** 2 + ((z + 0.034) / 0.020) ** 2)) * ahead
+        face = ey - 0.004 * h
+        V[:, 1] += np.clip(face - V[:, 1], 0, None) * 0.52 * nose
+        V[:, 2] += 0.005 * h * nose
+        return V
 
 
 def skinned(part, move):
@@ -384,7 +467,8 @@ class Tailor:
             self.elbow, self.wrist = upper, upper + lower
         head = W[:, at["Head"]] + W[:, at["neck_01"]]
         self.head = head > 0.5
-        neck = body.joint("neck_01") + (body.joint("Head") - body.joint("neck_01")) * (0.45 if body.figure == "man" else 0.05)
+        neck = body.joint("neck_01") + (body.joint("Head") - body.joint("neck_01")) * {"woman": 0.05, "man": 0.45, "child": -0.10}[body.figure]
+        self.h = FACE[body.figure]
         self.throat = neck
         # The neckline is a plane, lower before than behind.
         self.up = unit(np.array((0, -0.42, 1.0)))
@@ -399,6 +483,12 @@ class Tailor:
         part = cut(self.skin, np.where(self.arm, np.minimum(self.reach - self.elbow * 0.45, self.wrist - 0.03 - self.reach), -1.0))
         return {**part, "C": np.ones((len(part["V"]), 3))}
 
+    def legs(self, hem):
+        """What short trousers leave bare, down to the shins that are always there."""
+        V = self.skin["V"]
+        part = cut(self.skin, np.where(self.arm | self.head, -1.0, np.minimum(hem + 0.05 - V[:, 2], V[:, 2] - 0.20)))
+        return {**part, "C": np.ones((len(part["V"]), 3))}
+
     def bare(self):
         V, at = self.skin["V"], self.body.at
         field = np.where(self.arm, self.reach - self.wrist + 0.034, np.where(self.head, 1.0, self.neck + 0.075))
@@ -408,12 +498,12 @@ class Tailor:
         V = part["V"]
         colour = np.ones((len(V), 3))
         ex, ey, ez = self.eye
-        s = 1.0 if self.body.figure == "woman" else 1.05
+        s, h = {"woman": 1.0, "man": 1.05, "child": 1.0}[self.body.figure], self.h
         # Warm cheeks, nose and lips; the game tints the whole.
-        front = np.clip((ey + 0.055 - V[:, 1]) / 0.03, 0, 1)
-        spot = lambda x, z, rx, rz: np.exp(-(((np.abs(V[:, 0]) - x) / rx) ** 2 + ((V[:, 2] - ez - z) / rz) ** 2)) * front
+        front = np.clip((ey + 0.055 * h - V[:, 1]) / (0.03 * h), 0, 1)
+        spot = lambda x, z, rx, rz: np.exp(-(((np.abs(V[:, 0]) - x * h) / (rx * h)) ** 2 + ((V[:, 2] - ez - z * h) / (rz * h)) ** 2)) * front
         blush = 0.8 * spot(0.040 * s, -0.036, 0.020, 0.016) + 0.5 * spot(0, -0.036, 0.012, 0.012)
-        lips = np.clip(1.6 * spot(0, MOUTH[self.body.figure], 0.021 * s, 0.0085) - 0.25, 0, 1)
+        lips = np.clip(1.6 * spot(0, MOUTH[self.body.figure] / h, 0.021 * s, 0.0085) - 0.25, 0, 1)
         for amount, tone in ((blush, (1.0, 0.82, 0.78)), (lips, (0.84, 0.52, 0.50) if self.body.figure == "woman" else (0.90, 0.68, 0.64))):
             colour *= 1 - amount[:, None] * (1 - np.array(tone))
         fingers = sum(part["W"][:, i] for n, i in at.items() if n.endswith(("_03_l", "_03_r")))
@@ -429,18 +519,21 @@ class Tailor:
             eye = V[on]
             x, z = (eye[:, 0].min() + eye[:, 0].max()) / 2, (eye[:, 2].min() + eye[:, 2].max()) / 2
             x -= side * 0.0008
-            r = np.hypot(V[:, 0] - x, V[:, 2] - z)
-            tone = np.where(r[:, None] < 0.0042, (0.012, 0.010, 0.010), np.where(r[:, None] < 0.0088, (0.11, 0.060, 0.032), (0.80, 0.78, 0.74)))
+            child = self.body.figure == "child"
+            z -= 0.0036 * self.h * child
+            r = np.hypot(V[:, 0] - x, V[:, 2] - z) / self.h
+            pupil, iris = (0.0064, 0.0128) if child else (0.0042, 0.0088)
+            tone = np.where(r[:, None] < pupil, (0.012, 0.010, 0.010), np.where(r[:, None] < iris, (0.11, 0.060, 0.032), (0.80, 0.78, 0.74)))
             colour = np.where(on[:, None], tone, colour)
         return {**part, "C": colour}
 
     def brows(self):
         part = self.body.meshes["brows"]
-        return {**part, "V": part["V"] + np.array((0, -0.0012, 0)), "C": np.full((len(part["V"]), 3), 0.55)}
+        return {**part, "V": part["V"] + np.array((0, -0.0012 * self.h, 0)), "C": np.full((len(part["V"]), 3), 0.80 if self.body.figure == "child" else 0.55)}
 
     # -- clothes
 
-    def top(self, sleeve, off, hem, smooth, collar=None, band=0.0, tight=0.7):
+    def top(self, sleeve, off, hem, smooth, collar=None, band=0.0, tight=0.7, sleeves=1.0):
         """``sleeve`` is its length along the arm, ``hem`` its height above the hip joints."""
         V = self.skin["V"]
         low = self.body.joint("thigh_l")[2] + hem
@@ -459,6 +552,8 @@ class Tailor:
                 tone *= np.where(g < band, rib, 1.0)[:, None]
             else:
                 tone *= np.where(g < 0.016, 0.90, 1.0)[:, None]
+            if sleeves < 1:
+                tone *= np.where(np.abs(V[:, 0]) > self.body.joint("upperarm_l")[0], sleeves, 1.0)[:, None]
             return tone
 
         hips = self.body.joint("thigh_l")[2] + 0.07
@@ -476,8 +571,8 @@ class Tailor:
 
         return shell(self.skin, self.tree, field, far, smooth, colour, keep=tight, hang=hang)
 
-    def tee(self):
-        return joined([self.top(self.elbow * 0.62, 0.013, -0.03, 24), self.collar(0.012, 0.008, 0.0, 0.88)])
+    def tee(self, sleeves=1.0):
+        return joined([self.top(self.elbow * 0.62, 0.013, -0.03, 24, sleeves=sleeves), self.collar(0.012, 0.008, 0.0, 0.88)])
 
     def jumper(self):
         cloth = self.top(self.wrist - 0.012, 0.020, -0.015, 34, band=0.042)
@@ -537,7 +632,7 @@ class Tailor:
         W = np.array([self.weights(v) for v in np.tile(np.array(rows[0]), (len(rows), 1))])
         return {"V": V, "F": F, "W": W, "C": np.full((len(V), 3), tone)}
 
-    def trousers(self, off, long, smooth, turn_up=0.0):
+    def trousers(self, off, long, smooth, turn_up=0.0, flare=0.0):
         V = self.skin["V"]
         waist = self.body.joint("spine_01")[2] - 0.01
         field = np.where(self.arm | self.head, -1.0, np.minimum(waist - V[:, 2], V[:, 2] - long))
@@ -545,6 +640,8 @@ class Tailor:
 
         def far(V, g):
             loose = off * (1 + 0.9 * np.clip((knee + 0.1 - V[:, 2]) / 0.35, 0, 1))
+            if flare:  # wide below the hips
+                loose = off + flare * np.clip((self.body.joint("thigh_l")[2] - 0.02 - V[:, 2]) / 0.25, 0, 1)
             return np.where(V[:, 2] < long + turn_up, loose + 0.005, loose) if turn_up else loose
 
         def colour(V, g):
@@ -625,14 +722,21 @@ class Tailor:
         wide = skull[:, 0].max()
         d = V - middle
         turn = np.degrees(np.arctan2(np.abs(d[:, 0]), -d[:, 1]))  # 0 is ahead, 180 behind
-        line = {"short": [(0, 0.082), (35, 0.078), (62, 0.034), (80, 0.0), (98, -0.022), (120, -0.050), (180, -0.092)],
+        h = self.h
+        line = {"bob": [(0, 0.052), (30, 0.046), (48, 0.010), (62, -0.080), (100, -0.102), (180, -0.104)],
+                "short": [(0, 0.082), (35, 0.078), (62, 0.034), (80, 0.0), (98, -0.022), (120, -0.050), (180, -0.092)],
                 "bun": [(0, 0.080), (35, 0.070), (62, 0.030), (80, -0.004), (100, -0.030), (125, -0.062), (180, -0.098)],
                 "curls": [(0, 0.074), (35, 0.068), (62, 0.030), (80, -0.004), (98, -0.030), (120, -0.062), (180, -0.102)]}[style]
+        if self.body.figure == "child":  # hair that grows low, and falls into the forehead
+            line = {"short": [(0, 0.050), (30, 0.054), (50, 0.044), (66, 0.012), (80, -0.004), *line[4:]], "curls": [(0, 0.056), (35, 0.052), (55, 0.034), *line[2:]]}.get(style, line)
+        line = [(angle, high * h) for angle, high in line]
         field = V[:, 2] - ez - np.interp(turn, *zip(*line))
-        ear = np.hypot((V[:, 1] - self.ear[1]) / 0.026, (V[:, 2] - self.ear[2]) / 0.036)
-        field = np.minimum(field, np.where(np.abs(V[:, 0]) > wide * 0.80, (ear - 1) * 0.03, 1))
+        ear = np.hypot((V[:, 1] - self.ear[1]) / (0.026 * h), (V[:, 2] - self.ear[2]) / (0.036 * h))
+        if style != "bob":  # which covers the ears
+            field = np.minimum(field, np.where(np.abs(V[:, 0]) > wide * 0.80, (ear - 1) * 0.03 * h, 1))
         field = np.where(on, field, -1.0)
-        thick = {"short": (0.012, 0.030), "bun": (0.012, 0.022), "curls": (0.020, 0.042)}[style]
+        thick = {"short": (0.012, 0.030), "bun": (0.012, 0.022), "curls": (0.020, 0.042), "bob": (0.034, 0.030)}[style]
+        thick = [deep * h for deep in thick]
 
         def off(V, g):
             d = unit(V - middle)
@@ -640,24 +744,32 @@ class Tailor:
             deep = thick[0] + (thick[1] - thick[0]) * top
             if style == "short":  # combed to one side
                 deep = deep + 0.012 * top * np.clip(-d[:, 1], 0, 1) + 0.006 * top * np.sin(V[:, 0] * 45 + 0.6)
-            return deep * np.clip(0.30 + g / 0.030, 0, 1)
+            return deep * np.clip(0.30 + g / (0.030 * h), 0, 1)
 
         def colour(V, g):
             d = V - middle
-            if style == "bun":  # drawn to the back
+            if style == "bob":  # straight down from the crown
+                strand = np.arctan2(d[:, 0], d[:, 1]) * 30
+            elif style == "bun":  # drawn to the back
                 strand = np.arctan2(d[:, 0], d[:, 2] + 0.05) * 26
             else:
                 strand = (d[:, 0] + 0.35 * d[:, 1]) * 260
             tone = 0.90 + 0.10 * np.sin(strand) * np.sin(strand * 0.37 + 1)
             return np.tile(tone[:, None], (1, 3))
 
-        parts = [shell(self.skin, self.tree, field, off, 8, colour, keep=0.9), self.brows()]
+        if style == "bob":  # over a head without ears
+            flat = {**self.skin, "V": V.copy()}
+            near = on & (np.hypot((V[:, 1] - self.ear[1]) / (0.055 * h), (V[:, 2] - self.ear[2]) / (0.065 * h)) < 1)
+            flat["V"][near, 0] = np.clip(V[near, 0], -wide * 0.80, wide * 0.80)
+            parts = [shell(flat, tree_of(flat), field, off, 30, colour, keep=0.8), self.brows()]
+        else:
+            parts = [shell(self.skin, self.tree, field, off, 8, colour, keep=0.9), self.brows()]
         rnd, head = C["rnd"], self.weights(middle + Z * 0.1)
         at = lambda p: gltf_point(p)
         if style == "bun":
-            knot = middle + np.array((0, 0.112, 0.085))
-            parts.append(solid(lambda s: s.ball(at(knot), (0.088, 0.080, 0.080), "paint", (255,) * 3, 2, 0.10, "bun"), (0.95,) * 3, head))
-            parts.append(solid(lambda s: s.ball(at(knot - np.array((0, 0.034, 0.014))), (0.060, 0.056, 0.050), "paint", (255,) * 3, 1), (0.45,) * 3, head))
+            knot = middle + np.array((0, 0.112, 0.085)) * h
+            parts.append(solid(lambda s: s.ball(at(knot), (0.088 * h, 0.080 * h, 0.080 * h), "paint", (255,) * 3, 2, 0.10, "bun"), (0.95,) * 3, head))
+            parts.append(solid(lambda s: s.ball(at(knot - np.array((0, 0.034, 0.014)) * h), (0.060 * h, 0.056 * h, 0.050 * h), "paint", (255,) * 3, 1), (0.45,) * 3, head))
         if style == "curls":
             for k in range(64):
                 y = 1 - 1.25 * (k + 0.5) / 64
@@ -668,21 +780,29 @@ class Tailor:
                     continue
                 p = np.array(hit)
                 angle = math.degrees(math.atan2(abs(p[0] - middle[0]), -(p[1] - middle[1])))
-                if p[2] - ez < np.interp(angle, *zip(*line)) + 0.004 or (abs(p[0]) > wide * 0.8 and np.hypot((p[1] - self.ear[1]) / 0.03, (p[2] - self.ear[2]) / 0.04) < 1):
+                if p[2] - ez < np.interp(angle, *zip(*line)) + 0.004 or (abs(p[0]) > wide * 0.8 and np.hypot((p[1] - self.ear[1]) / (0.03 * h), (p[2] - self.ear[2]) / (0.04 * h)) < 1):
                     continue
-                size = 0.044 + 0.016 * rnd("curl", k)
+                size = (0.044 + 0.016 * rnd("curl", k)) * h
                 tone = 0.80 + 0.20 * rnd("tone", k)
-                parts.append(solid(lambda s: s.ball(at(p + d * (0.018 + 0.010 * d[2])), (size, size * 0.92, size), "paint", (255,) * 3, 1, 0.14, k), (tone,) * 3, head))
+                parts.append(solid(lambda s: s.ball(at(p + d * (0.018 + 0.010 * d[2]) * h), (size, size * 0.92, size), "paint", (255,) * 3, 1, 0.14, k), (tone,) * 3, head))
         return joined(parts)
 
     @property
     def ear(self):
         V = self.skin["V"]
-        near = self.head & (np.abs(V[:, 2] - self.eye[2]) < 0.05)
+        near = self.head & (np.abs(V[:, 2] - self.eye[2]) < 0.05 * self.h)
         far = V[near][np.argsort(-V[near][:, 0])[:12]].mean(0)
         return far + np.array((0, 0.0, 0.0))
 
     def pieces(self):
+        if self.body.figure == "child":
+            knee = self.body.joint("calf_l")[2]
+            hem = knee + 0.015
+            return {
+                "skin": self.bare(), "face": self.face(), "hair.short": self.hair("short"), "hair.bob": self.hair("bob"), "hair.curls": self.hair("curls"),
+                "top.tee": self.tee(), "top.tee.skin": self.arms(), "top.raglan": self.tee(0.40), "top.raglan.skin": self.arms(), "top.jumper": self.jumper(),
+                "legs.jeans": self.trousers(0.012, 0.068, 24, 0.055), "legs.shorts": self.trousers(0.010, hem, 24, 0.035, 0.022), "legs.shorts.skin": self.legs(hem), "feet.shoes": self.shoes(),
+            }
         chinos = self.trousers(0.012, 0.085, 24)
         return {
             "skin": self.bare(), "face": self.face(),
@@ -740,6 +860,8 @@ def object_of(name, part, body, rig, material, lights, share):
             shade = 1 - 0.6 * dark / len(rays)
             c = colours.data[i].color
             colours.data[i].color = (c[0] * shade, c[1] * shade, c[2] * shade, 1)
+    for vertex in mesh.vertices:
+        vertex.co *= SIZE[body.figure]
     mesh.color_attributes.active_color = mesh.color_attributes["Color"]
     mesh.materials.append(material)
     obj.parent = rig
@@ -994,16 +1116,30 @@ def shower(t, poser):
             "hand_l": {"at": (0.135 + 0.012 * b, head + 0.13 + 0.015 * a, 0.0 - 0.02 * a), "f": (-0.55, 0.9, -0.15), "n": (-1, -0.45, 0.1), "curl": 0.35, "elbow": (1, 0.1, 0.35), "shrug": 12}}
 
 
-SIT_HIPS = SEAT + 0.105
+def sit_hips():
+    """Where the hips' joints are of somebody on a seat."""
+    return R["seat"] + 0.105
 
 
-def sitting(t, more=None, lean=-9):
-    feet = {f"foot_{s}": {"at": (0.105 * k, 0, 0.44 + 0.03 * k), "yaw": 8, "knee": (0.12 * k, 0.4, 1)} for s, k in (("l", 1), ("r", -1))}
-    return {"hips": (0, SIT_HIPS, -0.055), "tilt": (lean, 0, 0), "spine": (7 + 0.8 * wave(t, 2), 0, 0), "head": (2 + 1.5 * wave(t), 5 * wave(t, 1, 0.3), 0), **feet, **(more or {})}
+def dangling(t, kick):
+    """The feet of a child on a grown-up's chair: they hang and swing a little. ``kick`` is how far ahead (rad), so that
+    they are before the front of a deep sofa."""
+    feet = {}
+    for s, k, shift in (("l", 1, 0.0), ("r", -1, 0.4)):
+        a = kick + 0.13 * wave(t, 2, shift) * (0.6 + 0.4 * wave(t, 1))
+        thigh, calf, ankle = R["leg"]
+        up, ahead = sit_hips() - 0.015 - calf * 0.985 * math.cos(a), R["ahead"] + thigh * 0.985 + calf * 0.985 * math.sin(a)
+        feet[f"foot_{s}"] = {"at": (0.085 * k, up - ankle[0], ahead - ankle[1]), "yaw": 6, "pitch": 16 - math.degrees(a), "knee": (0.05 * k, 0.5, 1)}
+    return feet
+
+
+def sitting(t, more=None, lean=-9, kick=0.60):
+    feet = dangling(t, kick) if R["child"] else {f"foot_{s}": {"at": (0.105 * k, 0, 0.44 + 0.03 * k), "yaw": 8, "knee": (0.12 * k, 0.4, 1)} for s, k in (("l", 1), ("r", -1))}
+    return {"hips": (0, sit_hips(), R["ahead"]), "tilt": (lean, 0, 0), "spine": (7 + 0.8 * wave(t, 2), 0, 0), "head": (2 + 1.5 * wave(t), 5 * wave(t, 1, 0.3), 0), **feet, **(more or {})}
 
 
 def on_lap(sign, x=0.125, ahead=0.24):
-    return {"at": (x * sign, SEAT + 0.205, ahead), "f": (-0.25 * sign, -0.12, 1), "n": (-0.1 * sign, -1, -0.1), "curl": 0.22}
+    return {"at": (x * sign, R["seat"] + 0.205, ahead + (R["ahead"] + 0.055)), "f": (-0.25 * sign, -0.12, 1), "n": (-0.1 * sign, -1, -0.1), "curl": 0.22}
 
 
 def sit(t, poser):
@@ -1018,22 +1154,24 @@ def bites(t, times):
 
 def mouth_of(poser):
     """Where the hips' joint has the mouth of somebody who sits upright: above it and ahead."""
-    head = poser.body.joint("Head") - poser.hips
-    return head[2] + 0.045, 0.10
+    head, h = poser.body.joint("Head") - poser.hips, FACE[poser.body.figure]
+    return head[2] + 0.045 * h, 0.10 * h
 
 
 def sit_eat(t, poser, snack=False):
     b = bites(t, 2)
     high, ahead = mouth_of(poser)
-    high += SIT_HIPS
-    plate = (-0.035, 0.80, 0.33)
+    high += sit_hips()
+    ahead += R["ahead"] + 0.055
+    k = R["k"]
+    plate = (-0.035 * k, 0.80 * k, 0.33 * k)
     to = (-0.075, high - 0.085, ahead + 0.085)
     at = tuple(p + (q - p) * b for p, q in zip(plate, to))
-    out = sitting(t, {"head": (12 - 4 * b, 0, 0), "spine": (12, 0, 0)}, -4)
+    out = sitting(t, {"head": (12 - 4 * b, 0, 0), "spine": (12, 0, 0)}, -4, 0.60 if snack else 0.05)
     out["hand_r"] = {"at": (at[0] - 0.045, at[1], at[2] - 0.03), "f": (0.55, -0.25 + 0.65 * b, 1 - 0.8 * b), "n": (0.45, -0.75 + 0.6 * b, -0.35 - 0.6 * b), "curl": 0.62, "elbow": (-0.6, -0.6, -0.2)}
-    out["hand_l"] = {"at": (0.17, 0.79, 0.27), "f": (-0.55, -0.1, 1), "n": (-0.1, -1, 0), "curl": 0.25, "elbow": (0.6, -0.5, -0.4)}
+    out["hand_l"] = {"at": (0.17, 0.79 * k, 0.27 * k), "f": (-0.55, -0.1, 1), "n": (-0.1, -1, 0), "curl": 0.25, "elbow": (0.6, -0.5, -0.4)}
     if not snack:
-        out["hold"] = {"at": (0.0, 0.752, 0.40)}
+        out["hold"] = {"at": (0.0, 0.752 * k, 0.40 * k)}
     return out
 
 
@@ -1045,7 +1183,7 @@ def sit_read(t, poser):
     # Now and then a page is turned.
     page = smooth(t, (0, 0), (0.62, 0), (0.72, 1), (0.80, 1), (0.90, 0), (1, 0))
     out = sitting(t, {"head": (24, 3 * wave(t, 3), 0), "spine": (11, 0, 0)}, -8)
-    y, z = SEAT + 0.315, 0.27
+    y, z = R["seat"] + 0.315, 0.27 + (R["ahead"] + 0.055)
     out["hand_l"] = {"at": (0.115, y - 0.02, z - 0.055), "f": (-0.15, 0.45, 1), "n": (-0.75, 0.75, -0.35), "curl": 0.35, "elbow": (0.6, -0.7, -0.3)}
     out["hand_r"] = {"at": (-0.115 + 0.13 * page, y - 0.02 + 0.085 * page, z - 0.055), "f": (0.15, 0.45, 1), "n": (0.75, 0.75 - 1.4 * page, -0.35), "curl": 0.35, "elbow": (-0.6, -0.7, -0.3)}
     out["hold"] = {"at": (0, y + 0.012, z + 0.05), "turn": (-42, 180, 0)}
@@ -1143,28 +1281,30 @@ def quarrel(t, poser):
 
 def sit_keys(t, poser):
     """Both hands on keys 0.74 m high: a piano's or a typewriter's."""
-    a, b, drift = abs(wave(t, 5)), abs(wave(t, 5, 0.25)), wave(t)
-    out = sitting(t, {"head": (17, 6 * drift, 0), "spine": (9, 3 * drift, 1.5 * drift)}, -3)
-    out["hand_r"] = {"at": (-0.15 - 0.05 * drift, 0.80 + 0.016 * a, 0.20), "f": (0.10, -0.14, 1), "n": (0.05, -1, -0.1), "curl": 0.34, "elbow": (-0.7, -0.6, -0.4)}
-    out["hand_l"] = {"at": (0.15 - 0.04 * drift, 0.80 + 0.016 * b, 0.20), "f": (-0.10, -0.14, 1), "n": (-0.05, -1, -0.1), "curl": 0.34, "elbow": (0.7, -0.6, -0.4)}
+    a, b, drift, k = abs(wave(t, 5)), abs(wave(t, 5, 0.25)), wave(t), R["k"]
+    out = sitting(t, {"head": (17, 6 * drift, 0), "spine": (9, 3 * drift, 1.5 * drift)}, -3, 0.05)
+    out["hand_r"] = {"at": (-0.15 - 0.05 * drift, 0.80 * k + 0.016 * a, 0.20 * k), "f": (0.10, -0.14, 1), "n": (0.05, -1, -0.1), "curl": 0.34, "elbow": (-0.7, -0.6, -0.4)}
+    out["hand_l"] = {"at": (0.15 - 0.04 * drift, 0.80 * k + 0.016 * b, 0.20 * k), "f": (-0.10, -0.14, 1), "n": (-0.05, -1, -0.1), "curl": 0.34, "elbow": (0.7, -0.6, -0.4)}
     return out
 
 
 def strum(t, poser):
     a, fret = wave(t, 4), smooth(t, (0, 0), (0.45, 0), (0.55, 1), (0.92, 1), (1, 0))
     out = sitting(t, {"head": (14, 12 + 3 * wave(t, 2), 3 * wave(t)), "spine": (9, 0, 2 * wave(t, 2))}, -4)
-    out["hold"] = {"at": (-0.035, 0.735, 0.185)}
-    out["hand_r"] = {"at": (-0.175, 0.815 + 0.020 * a, 0.275), "f": (0.85, -0.35 - 0.25 * a, 0.0), "n": (0.05, -0.15, -1), "curl": 0.40, "elbow": (-0.9, 0.0, 0.1)}
-    out["hand_l"] = {"at": (0.385 - 0.075 * fret, 0.835 - 0.022 * fret, 0.155), "f": (-0.35, 0.65, 0.65), "n": (-0.55, 0.45, -0.70), "curl": 0.62, "elbow": (0.75, -0.65, 0.0)}
+    y, z = R["seat"] - SEAT, R["ahead"] + 0.055
+    out["hold"] = {"at": (-0.035, 0.735 + y, 0.185 + z)}
+    out["hand_r"] = {"at": (-0.175, 0.815 + y + 0.020 * a, 0.275 + z), "f": (0.85, -0.35 - 0.25 * a, 0.0), "n": (0.05, -0.15, -1), "curl": 0.40, "elbow": (-0.9, 0.0, 0.1)}
+    out["hand_l"] = {"at": (0.385 - 0.075 * fret, 0.835 + y - 0.022 * fret, 0.155 + z), "f": (-0.35, 0.65, 0.65), "n": (-0.55, 0.45, -0.70), "curl": 0.62, "elbow": (0.75, -0.65, 0.0)}
     return out
 
 
 def sit_game(t, poser):
     # Mostly one thinks; then a piece is moved.
     out_ = smooth(t, (0, 0), (0.52, 0), (0.64, 1), (0.76, 1), (0.90, 0), (1, 0))
-    out = sitting(t, {"head": (20 - 2 * out_, 3 * wave(t), 0), "spine": (13 + 7 * out_, 5 * out_, 0)}, -2)
+    k = R["k"]
+    out = sitting(t, {"head": (20 - 2 * out_, 3 * wave(t), 0), "spine": (13 + 7 * out_, 5 * out_, 0)}, -2, 0.05)
     out["hand_l"] = on_lap(1)
-    out["hand_r"] = {"at": (-0.17 + 0.10 * out_, 0.80 + 0.06 * math.sin(math.pi * out_), 0.24 + 0.17 * out_), "f": (0.30, -0.10 - 0.2 * out_, 1), "n": (0.15, -1, 0), "curl": 0.25 + 0.35 * out_, "elbow": (-0.7, -0.5, -0.4)}
+    out["hand_r"] = {"at": (-0.17 + 0.10 * out_, 0.80 * k + 0.06 * math.sin(math.pi * out_), (0.24 + 0.17 * out_) * k), "f": (0.30, -0.10 - 0.2 * out_, 1), "n": (0.15, -1, 0), "curl": 0.25 + 0.35 * out_, "elbow": (-0.7, -0.5, -0.4)}
     return out
 
 
@@ -1231,6 +1371,32 @@ MOVEMENTS = {
     "listen": (3.0, listen), "sleep": (5.0, sleep), "paint": (5.0, paint), "water": (4.0, water), "talk": (4.0, talk), "laugh": (3.0, laugh), "quarrel": (3.0, quarrel),
 }
 
+# What is done standing at furniture made for grown-ups, and what is done lying in it: how much nearer (m) a child goes.
+AT = {"reach": 0.10, "chop": 0.12, "stir": 0.12, "rinse": 0.12, "paint": 0.06, "saw": 0.10, "dig": 0.0}
+IN = {"sleep": -0.20, "bathe": -0.10}
+
+
+def childlike(name, want):
+    """What a movement asks, for a child: things stay where they are, and it goes to them."""
+    k = R["k"]
+    limbs = [want[part] for part in ("hand_l", "hand_r", "foot_l", "foot_r", "hold") if isinstance(want.get(part), dict) and "at" in want[part]]
+    if name in AT:
+        x, up, ahead = want.get("hips", (0, None, 0))
+        near = AT[name] * k
+        want["hips"] = (x, up, ahead + near)
+        for s, sign in (("l", 1), ("r", -1)):
+            foot = want.setdefault(f"foot_{s}", {"at": (0.095 * sign, 0, 0)})
+            foot["at"] = (foot["at"][0], foot["at"][1], foot["at"][2] + near)
+        for part in ("hand_l", "hand_r", "hold"):
+            if part in want:
+                want[part]["at"] = tuple(v * k for v in want[part]["at"])
+    elif name in IN:
+        by = IN[name] * k
+        want["hips"] = (*want["hips"][:2], want["hips"][2] + by)
+        for limb in limbs:
+            limb["at"] = (*limb["at"][:2], limb["at"][2] + by)
+    return want
+
 
 def rig_of(body, name):
     """The skeleton in Blender, with the ``hold`` joint in the right hand."""
@@ -1242,7 +1408,7 @@ def rig_of(body, name):
     for i, bone in enumerate(body.names):
         made = data.edit_bones.new(bone)
         made.head, made.tail = (0, 0, 0), (0, max(body.length[i], 0.01), 0)
-        made.matrix = Matrix(body.B[i].tolist())
+        made.matrix = Matrix(sized(body.B[i], body).tolist())
         if body.parent[i] >= 0:
             made.parent = data.edit_bones[body.names[body.parent[i]]]
     made = data.edit_bones.new("hold")
@@ -1250,15 +1416,27 @@ def rig_of(body, name):
     rest = np.eye(4)
     rest[:3, :3] = HOLD
     rest[:3, 3] = body.joint("hand_r") + unit(body.joint("middle_01_r") - body.joint("hand_r")) * 0.085
-    made.matrix = Matrix(rest.tolist())
+    made.matrix = Matrix(sized(rest, body).tolist())
     made.parent = data.edit_bones["hand_r"]
     bpy.ops.object.mode_set(mode="OBJECT")
     return rig
 
 
+def sized(frame, body):
+    """A joint's frame where it is once the figure has its size."""
+    out = np.array(frame, float)
+    out[:3, 3] *= SIZE[body.figure]
+    return out
+
+
 def animate(rig, body, clips):
     """One action a movement, keyed on every frame. Returns the lowest and highest of each, for the record."""
     poser = Poser(body)
+    k = 1 / SIZE[body.figure]
+    child = body.figure == "child"
+    R.update(k=k, seat=SEAT * k, child=child, ahead=0.02 * k if child else -0.055)
+    joint, foot = body.joint, body.joint("foot_l")
+    R["leg"] = (np.linalg.norm(joint("calf_l") - joint("thigh_l")), np.linalg.norm(foot - joint("calf_l")), (foot[2] - SOLE, -foot[1]))
     rests = {b.name: b.matrix_local.copy() for b in rig.data.bones}
     parents = {b.name: b.parent.name if b.parent else None for b in rig.data.bones}
     order = [*body.names, "hold"]
@@ -1270,6 +1448,8 @@ def animate(rig, body, clips):
     made = []
     for name in clips:
         seconds, ask = MOVEMENTS[name]
+        if child and name.startswith("walk"):  # shorter steps, and more of them
+            seconds = round(seconds * SIZE[body.figure], 2)
         frames = max(4, round(seconds * FPS))
         action = bpy.data.actions.new(name)
         rig.animation_data.action = action
@@ -1277,13 +1457,15 @@ def animate(rig, body, clips):
         for k in range(frames + 1):
             t = (k % frames) / frames
             want = ask(t, poser)
+            if child:
+                want = childlike(name, want)
             swing = want.pop("arms", None)
             if swing is not None:
                 for s, sign in (("l", -1), ("r", 1)):
                     want[f"hand_{s}"] = Swing(sign * swing)
             M, hold = pose_with(poser, want)
-            world = {n: Matrix(M[i].tolist()) for i, n in enumerate(body.names)}
-            world["hold"] = Matrix(hold.tolist())
+            world = {n: Matrix(sized(M[i], body).tolist()) for i, n in enumerate(body.names)}
+            world["hold"] = Matrix(sized(hold, body).tolist())
             for n in order:
                 p = parents[n]
                 rel = rests[p].inverted() @ rests[n] if p else rests[n]
@@ -1333,12 +1515,13 @@ def pose_with(poser, want):
 # ---------------------------------------------------------------- the recipe
 
 # The share of its triangles each piece keeps.
-SHARES = {"skin": 0.62, "face": 0.6, "hair.short": 0.45, "hair.bun": 0.5, "hair.curls": 0.75, "top.tee": 0.42, "top.shirt": 0.42, "top.jumper": 0.36, "legs.jeans": 0.42, "legs.chinos": 0.42, "feet.shoes": 1, "top.tee.skin": 0.6}
+SHARES = {"skin": 0.62, "face": 0.6, "hair.short": 0.45, "hair.bun": 0.5, "hair.curls": 0.75, "top.tee": 0.42, "top.shirt": 0.42, "top.jumper": 0.36, "legs.jeans": 0.42, "legs.chinos": 0.42, "feet.shoes": 1, "top.tee.skin": 0.6,
+          "hair.bob": 0.45, "top.raglan": 0.42, "top.raglan.skin": 0.6, "legs.shorts": 0.42, "legs.shorts.skin": 0.6}
 
 
 def validate(arguments, inputs):
     if set(arguments) != {"schemaVersion", "figure"} or arguments["schemaVersion"] != 1 or arguments["figure"] not in PROPORTIONS:
-        raise ValueError("household-people arguments must be {schemaVersion: 1, figure: 'woman' | 'man'}")
+        raise ValueError("household-people arguments must be {schemaVersion: 1, figure: 'woman' | 'man' | 'child'}")
     if set(inputs) != {"common", "kit", "body", "bodyData"}:
         raise ValueError("household-people takes the inputs 'common' (kit_common.py), 'kit' (household_kit.py), 'body' and 'bodyData'")
 
@@ -1385,4 +1568,4 @@ def generate(output_path, arguments, inputs):
         obj.data.calc_loop_triangles()
         pieces.append({"name": obj.name, "triangles": len(obj.data.loop_triangles)})
     return {"recipe": RECIPE, "unit": "meter", "axes": "right-handed-y-up", "figure": figure, "pieces": pieces, "clips": clips, "joints": [*body.names, "hold"],
-            "seat": SEAT, "stride": STRIDE, "triangleCount": sum(p["triangles"] for p in pieces)}
+            "seat": SEAT, "stride": STRIDE * SIZE[figure], "triangleCount": sum(p["triangles"] for p in pieces)}

@@ -2,7 +2,7 @@
 
     <blender> -b --factory-startup -P kit/recipes/household_kit_review.py -- <pieces dir> <out dir> [sheet ...]
 
-<pieces dir> is what the build leaves in target/kit/pieces, with house, woman and man in it. Sheets of pieces show every
+<pieces dir> is what the build leaves in target/kit/pieces, with house, woman, man and child in it. Sheets of pieces show every
 piece; sheets of people show each movement at the furniture it is made for, in game colours. The furnished home is
 pictured by the game itself. Nothing here is part of a release.
 """
@@ -47,6 +47,15 @@ PEOPLE = {
     "people-music": ("woman", "hair.curls", "top.tee", "legs.chinos", [
         at("strum", 0.1, "chair", (0, -0.02), 0, "guitar", 0.01), at("strum", 0.7, "stool.made", (0, 0), 0, "guitar", 0.01), at("dance", 0.25), at("dance", 0.75),
         at("bathe", 0.0, "bath", up=0.22), at("stretch", 0.05, "mat"), at("stretch", 0.3, "mat"), at("stretch", 0.55, "mat")]),
+    "child-rest": ("child", "hair.bob", "top.raglan", "legs.shorts", [
+        at("sit", 0.5, "sofa", (0.42, -0.06), 0, None, -0.02),
+        at("sit", 0, "armchair", (0, -0.04), 0, None, -0.03), at("sit-eat", 0.25, "chair", (0, -0.02), 0, "plate", 0.01), at("sit-read", 0, "chair", (0, -0.02), 0, "book", 0.01),
+        at("sit-keys", 0.6, "desk", (0, 0.26), 180, None, 0.01), at("sit-game", 0.7, "game-table", (0, 0.52), 180, None, 0.01), at("sleep", 0, "bed.single", (0, 0), 0, None, 0.54)]),
+    "child-stand": ("child", "hair.curls", "top.tee", "legs.shorts", [
+        at("stand"), at("walk", 0.2), at("walk-carry", 0.6, prop="plate"), at("stand-snack", 0.3, prop="snack"), at("stand-read", prop="book"), at("talk", 0.4), at("laugh", 0.4), at("dance", 0.25), at("stretch", 0.05)]),
+    "child-things": ("child", "hair.short", "top.jumper", "legs.jeans", [
+        at("reach", 0.5, "fridge", (0, 0.55), 180), at("rinse", 0.2, "basin", (0, 0.45), 180), at("paint", 0.3, "easel", (0, 0.6), 180, "brush"), at("water", 0.2, "plant", (0, 0.5), 180, "can"),
+        at("strum", 0.1, "chair", (0, -0.02), 0, "guitar", 0.01), at("bathe", 0.0, "bath", up=0.22)]),
     "people-wireframe": ("woman", "hair.bun", "top.tee", "legs.jeans", [at("stand"), at("walk", 0.2), at("reach", 0.5)]),
 }
 TINT = {"skin": (0.72, 0.44, 0.29), "hair": (0.09, 0.035, 0.02), "top": (0.55, 0.17, 0.07), "legs": (0.05, 0.085, 0.16), "feet": (0.8, 0.75, 0.65)}
@@ -133,7 +142,7 @@ def people(folder, figure, hair, top, legs, poses, wire, out):
     house = {o.name: o for part in ("house", "pastimes") for o in load(os.path.join(folder, part, "household.glb"))}
     for thing in house.values():
         scene.collection.objects.unlink(thing)
-    wears = {"skin", "face", hair, top, legs, "feet.shoes"} | ({"top.tee.skin"} if top == "top.tee" else set())
+    wears = {"skin", "face", hair, top, legs, "feet.shoes"} | {top + ".skin", legs + ".skin"}
     gap = 2.0 if any(pose["thing"] for pose in poses) else 1.1
     # In a row across the picture, from wherever it is taken.
     yaw = -50 if any(pose["turn"] for pose in poses) else 25

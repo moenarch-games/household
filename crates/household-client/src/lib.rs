@@ -10,6 +10,7 @@ mod figure;
 mod files;
 mod game;
 mod gpu;
+mod guide;
 mod hud;
 mod light;
 mod models;

@@ -100,16 +100,48 @@ impl Person {
     }
 }
 
-/// How a child looks: they are drawn smaller, and their figure tells nothing yet.
+/// What children wear, above and below.
+pub const OUTFITS: [(&str, &str); 4] = [
+    ("top.tee", "legs.jeans"),
+    ("top.raglan", "legs.shorts"),
+    ("top.jumper", "legs.jeans"),
+    ("top.tee", "legs.shorts"),
+];
+
+/// How a child looks: with a body, clothes and hair of their own, which tell nothing about them yet.
 #[must_use]
-pub fn child_look(skin: [u8; 3], hair: (&str, [u8; 3]), top: [u8; 3]) -> Look {
+pub fn child_look(
+    skin: [u8; 3],
+    (hair, colour): (&str, [u8; 3]),
+    top: [u8; 3],
+    (above, below): (&str, &str),
+) -> Look {
+    let hair = if hair == "hair.bun" { "hair.bob" } else { hair };
     let wears = [
-        hair,
-        ("top.tee", top),
-        ("legs.jeans", [74, 92, 122]),
+        (hair, colour),
+        (above, top),
+        (below, [74, 92, 122]),
         ("feet.shoes", [214, 96, 72]),
     ];
-    look("body.man", skin, &wears)
+    look("body.child", skin, &wears)
+}
+
+/// How somebody looks once they are grown up: what only children wear is changed for what is most
+/// like it.
+#[must_use]
+pub fn grown_look(child: &Look, body: &str) -> Look {
+    let mut look = child.clone();
+    look.body = body.into();
+    for (piece, _) in &mut look.wears {
+        let grown = match piece.as_str() {
+            "hair.bob" => "hair.bun",
+            "top.raglan" => "top.tee",
+            "legs.shorts" => "legs.jeans",
+            _ => continue,
+        };
+        *piece = grown.into();
+    }
+    look
 }
 
 impl World {
@@ -503,9 +535,10 @@ impl World {
             [122, 158, 104],
         ];
         let top = chance.pick(&tops).copied().unwrap_or(tops[0]);
+        let outfit = chance.pick(&OUTFITS).copied().unwrap_or(OUTFITS[0]);
         let traits = like.traits.clone();
         let traits = chance.pick(&traits).copied().into_iter().collect();
-        let mut child = Person::new(name, household, child_look(skin, hair, top), traits);
+        let mut child = Person::new(name, household, child_look(skin, hair, top, outfit), traits);
         (child.age, child.worked) = (Some(0), Some(today));
         child.job = Some(Job::new(Line::School, 0));
         let id = self.add_person(child, lot);
@@ -550,9 +583,12 @@ impl World {
         let now = self.state.step;
         (person.job, person.wish) = (None, None);
         person.queue.retain(|task| task.what != Activity::Work);
-        if self.state.chance.percent(50) {
-            person.look.body = "body.woman".into();
-        }
+        let body = if self.state.chance.percent(50) {
+            "body.woman"
+        } else {
+            "body.man"
+        };
+        person.look = grown_look(&person.look, body);
         let home = self.state.households.get(&person.household);
         let rules = home.map_or(0, |home| home.rules.len());
         let shaped = match rules {

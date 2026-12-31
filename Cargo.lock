@@ -917,6 +917,7 @@ dependencies = [
  "render-engine",
  "render-engine-animation",
  "render-engine-kits",
+ "serde",
  "serde_json",
  "settings-core",
  "wasm-bindgen",

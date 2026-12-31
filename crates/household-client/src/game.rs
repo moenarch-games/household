@@ -11,6 +11,7 @@ use crate::camera::Camera;
 use crate::controls::{self, Controls};
 use crate::files::Ask;
 use crate::gpu::Gpu;
+use crate::guide::{Guide, Lesson, Start};
 use crate::hud::{self, Building, Choice, Hud, Menu, Note, Press, Shelf, Shown, Tool};
 use crate::release::Release;
 use crate::settings::{Setting, Settings};
@@ -31,7 +32,7 @@ use household_sim::world::{Command, Event, PlayerId, Refusal, Speed, World};
 use household_sim::{Build, Catalogue, starter};
 use render_engine::glam::{Mat4, Vec2, Vec3};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The player at this screen.
 pub const ME: PlayerId = PlayerId(1);
@@ -81,6 +82,7 @@ pub struct Game {
     /// The unfolded slip shows how somebody's life goes instead of their day.
     life: bool,
     help: bool,
+    guide: Guide,
     pointer: Option<Vec2>,
     hud: Hud,
     frame: Vec2,
@@ -109,6 +111,11 @@ impl Game {
                 })
                 .ok()
         });
+        let guide = if keeps {
+            Guide::open(kept.is_some())
+        } else {
+            Guide::default()
+        };
         let seed = if keeps { crate::new_seed() } else { 1 };
         let (sim, album) =
             kept.unwrap_or_else(|| (starter::street(seed, ME, Catalogue::own()), Album::new()));
@@ -137,6 +144,7 @@ impl Game {
             street: false,
             life: false,
             help: false,
+            guide,
             pointer: None,
             hud: Hud::default(),
             frame: Vec2::new(1280.0, 720.0),
@@ -277,6 +285,7 @@ impl Game {
             note.left -= seconds;
         }
         self.notes.retain(|note| note.left > 0.0);
+        self.learn(seconds);
         self.until_kept -= seconds;
         if self.until_kept < 0.0 {
             self.keep();
@@ -691,12 +700,54 @@ impl Game {
         }
     }
 
+    /// The tutorial goes on while time does, or while they build.
+    fn learn(&mut self, seconds: f32) {
+        if self.sim.speed() == Speed::Paused || self.building.is_some() {
+            return;
+        }
+        let home = self.household();
+        if self.guide.watch(seconds, &self.sim, home).is_some() {
+            self.cue("ui.order", None);
+            self.keep_guide();
+        }
+    }
+
+    fn did(&mut self, what: Start) {
+        self.guide.did(what);
+    }
+
+    fn keep_guide(&self) {
+        if self.keeps {
+            self.guide.keep();
+        }
+    }
+
+    /// What the tutorial would come to next, now, for pictures.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn next_lesson(&mut self) {
+        self.guide.play(f32::MAX, |_| false);
+    }
+
+    /// Everything at once, or everything from the start.
+    pub fn teach(&mut self, teaches: bool) {
+        self.leave_build();
+        self.guide = if teaches {
+            Guide::fresh()
+        } else {
+            Guide::default()
+        };
+        (self.help, self.life) = (false, false);
+        (self.purse, self.street) = (false, false);
+        self.keep_guide();
+    }
+
     /// Keeps the world for the next time.
     pub fn keep(&mut self) {
         self.until_kept = KEEP;
         if !self.keeps {
             return;
         }
+        self.guide.keep();
         if let Err(why) = store::write(Kept::World, &self.sim.save(&self.album)) {
             self.note(format!("The home is not kept: {why}"), true);
         }
@@ -776,6 +827,11 @@ impl Game {
     // ---- building ----
 
     fn toggle_build(&mut self) {
+        if !self.guide.knows(Lesson::Build) {
+            self.note("Building comes in a while. Help has it at once", false);
+            return;
+        }
+        self.guide.found(Lesson::Build);
         (self.menu, self.follows) = (None, false);
         if self.building.is_some() {
             self.leave_build();
@@ -995,6 +1051,7 @@ impl Game {
     }
 
     pub fn drag(&mut self, how: Drag, by: Vec2) {
+        self.did(Start::Look);
         self.follows = false;
         self.menu = None;
         let share = self.settings.share(Setting::CameraSpeed);
@@ -1011,6 +1068,7 @@ impl Game {
     }
 
     pub fn wheel(&mut self, notches: f32) {
+        self.did(Start::Look);
         self.camera.zoom(notches * 0.16);
     }
 
@@ -1021,6 +1079,7 @@ impl Game {
             .is_some_and(|p| p.household == self.household())
         {
             self.selected = Some(id);
+            self.did(Start::Choose);
         } else {
             self.note("They belong to another household", false);
         }
@@ -1045,7 +1104,13 @@ impl Game {
                     self.note("Time stands still while you build", false);
                 } else {
                     self.command(Command::Speed(speed));
+                    self.did(Start::Time);
                 }
+            }
+            Press::Teach(teaches) => self.teach(teaches),
+            Press::Learnt => {
+                self.guide.close();
+                self.keep_guide();
             }
             Press::Build => self.toggle_build(),
             Press::Walls => self.walls = self.walls.next(),
@@ -1082,8 +1147,14 @@ impl Game {
                 self.said = None;
             }
             Press::Files => self.files = !self.files,
-            Press::Purse => (self.purse, self.street) = (!self.purse, false),
-            Press::Street => (self.street, self.purse) = (!self.street, false),
+            Press::Purse => {
+                self.guide.found(Lesson::Purse);
+                (self.purse, self.street) = (!self.purse, false);
+            }
+            Press::Street => {
+                self.guide.found(Lesson::Street);
+                (self.street, self.purse) = (!self.street, false);
+            }
             Press::LookIn(household) => {
                 if let Some(lot) = self.sim.home_of(household) {
                     self.turn_to(lot);
@@ -1130,7 +1201,10 @@ impl Game {
             Press::Decline(person) => {
                 self.command(Command::Decline(person));
             }
-            Press::Life(life) => self.life = life,
+            Press::Life(life) => {
+                self.guide.found(Lesson::Life);
+                self.life = life;
+            }
             Press::Fare(fare) => {
                 self.command(Command::Fare(fare));
             }
@@ -1138,6 +1212,7 @@ impl Game {
                 self.command(Command::Rule { rule, holds });
             }
             Press::Circles(id) => {
+                self.guide.found(Lesson::Circles);
                 let all = choices::circles(&self.sim, id);
                 let name = self.sim.person(id).map_or("", |person| &person.name);
                 let title = format!("{name}'s circles");
@@ -1145,6 +1220,7 @@ impl Game {
                 self.open(at, title, all);
             }
             Press::Work(id) => {
+                self.guide.found(Lesson::Work);
                 let all = choices::work(&self.sim, id);
                 let name = self.sim.person(id).map_or("", |person| &person.name);
                 let title = format!("{name}'s work");
@@ -1215,6 +1291,7 @@ impl Game {
                     })
                 {
                     self.cue("ui.order", None);
+                    self.did(Start::Tell);
                 }
             }
             Some(&Deed::Lamp(object, switch)) => {
@@ -1316,6 +1393,7 @@ impl Game {
             self.controls.axis(controls::PAN_BACK, controls::PAN_AHEAD),
         );
         if pan != Vec2::ZERO {
+            self.did(Start::Look);
             self.follows = false;
             let by = pan * speed * self.camera.distance() * 0.7;
             self.camera.pan(by.x, by.y);
@@ -1512,6 +1590,7 @@ impl Game {
             life: self.life,
             others: others.map(|(&id, h)| (id, h.name.clone())).collect(),
             help: self.help,
+            guide: &self.guide,
             pointer: self.pointer,
             troubles,
             hover,
@@ -1601,6 +1680,8 @@ impl Game {
             "homes": self.sim.state.lots.len(),
             "building": self.building.is_some(),
             "help": self.help,
+            "lesson": self.guide.shows().map(|lesson| lesson.words().0),
+            "begins": self.guide.begins().map(BTreeSet::len),
             "purse": self.purse,
             "street": self.street,
             "at": lot.map(|lot| lot.name.clone()),

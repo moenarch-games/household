@@ -113,6 +113,10 @@ no furniture of your own.
 
 ## How to play
 
+The game starts with four things: look round, choose somebody, tell them something, let time pass. The rest
+comes one by one when it is first of use, five minutes apart at the least. *Skip the tutorial* gives you
+everything at once, and *Help* begins it again.
+
 | | |
 | --- | --- |
 | Left click | select somebody; with somebody selected, choose what they do there |

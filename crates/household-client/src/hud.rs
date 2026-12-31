@@ -2,6 +2,7 @@
 //! and remembers nothing; what a press means is a [`Press`].
 
 use crate::controls;
+use crate::guide::{Guide, Lesson, Start};
 use crate::settings::{Setting, Settings};
 use crate::stage::{Walls, linear};
 use crate::ui::{self, CAP_HEIGHT, Item};
@@ -70,6 +71,10 @@ pub enum Press {
     /// To another household's home.
     Visit(HouseholdId),
     Help,
+    /// The tutorial from the start, or everything at once.
+    Teach(bool),
+    /// Puts away what the tutorial shows.
+    Learnt,
     Step(Setting, i64),
 }
 
@@ -144,6 +149,7 @@ pub struct Shown<'a> {
     /// The other homes there are to go to.
     pub others: Vec<(HouseholdId, String)>,
     pub help: bool,
+    pub guide: &'a Guide,
     pub pointer: Option<Vec2>,
     pub troubles: Vec<String>,
     /// What stands under the pointer.
@@ -310,13 +316,15 @@ impl Hud {
         }
         if shown.files {
             hud.files(shown, size);
+        } else if shown.build.is_none() {
+            hud.guide(shown, size);
         }
         // A panel may have opened it, and must not hide it.
         if let Some(menu) = shown.menu {
             hud.menu(menu, size);
         }
         if shown.help {
-            hud.help(size);
+            hud.help(shown.guide, size);
         }
         hud
     }
@@ -432,13 +440,15 @@ impl Hud {
             };
             let colour = if home.owed > 0 { clay() } else { moss() };
             let from = at + Vec2::new(158.0, 6.0);
-            let over = self.zone(from, Vec2::new(162.0, 28.0), Press::Purse);
-            self.rect(
-                from,
-                Vec2::new(162.0, 28.0),
-                6.0,
-                ink(if over { 0.14 } else { 0.05 }),
-            );
+            if shown.guide.knows(Lesson::Purse) {
+                let over = self.zone(from, Vec2::new(162.0, 28.0), Press::Purse);
+                self.rect(
+                    from,
+                    Vec2::new(162.0, 28.0),
+                    6.0,
+                    ink(if over { 0.14 } else { 0.05 }),
+                );
+            }
             self.text(&words, at + Vec2::new(166.0, 25.0), 17.0, colour);
             let long = ui::advance(&words, 17.0);
             if home.owed == 0 && long < 80.0 {
@@ -601,7 +611,8 @@ impl Hud {
             (why, Some(next)) => format!("{why}; {next}"),
         };
         self.fitted(&line, pen + Vec2::new(0.0, 57.0), 13.0, room, ink(0.66));
-        if let Some(wished) = person.wish {
+        let wish = person.wish.filter(|_| shown.guide.knows(Lesson::Life));
+        if let Some(wished) = wish {
             let words = format!("Wants {}", words::wish(sim, wished.what));
             self.fitted(
                 &words,
@@ -665,6 +676,9 @@ impl Hud {
             .into_iter()
             .enumerate()
         {
+            if life && !shown.guide.knows(Lesson::Life) {
+                break;
+            }
             let at = Vec2::new(at.x + i as f32 * (half.x + 6.0), y);
             self.button(name, at, half, shown.life == life, Press::Life(life));
         }
@@ -784,7 +798,7 @@ impl Hud {
         line(self, &title, y + 2.0, wide, ink(1.0));
         let size = Vec2::new(60.0, 20.0);
         let place = Vec2::new(at.x + room - 60.0, y);
-        if !person.is_child() {
+        if !person.is_child() && shown.guide.knows(Lesson::Work) {
             self.button("Work…", place, size, false, Press::Work(id));
         }
         y += 24.0;
@@ -830,7 +844,9 @@ impl Hud {
         line(self, &words, y + 2.0, room - 72.0, ink(1.0));
         let place = Vec2::new(at.x + room - 66.0, y);
         let size = Vec2::new(66.0, 20.0);
-        self.button("Circles…", place, size, false, Press::Circles(id));
+        if shown.guide.knows(Lesson::Circles) {
+            self.button("Circles…", place, size, false, Press::Circles(id));
+        }
         y += 24.0;
         for &circle in &person.circles {
             let standing = sim.standing(id, circle);
@@ -1583,6 +1599,11 @@ impl Hud {
         let building = shown.build.is_some();
         let words = if building { "Done" } else { "Build" };
         let at = Vec2::new(size.x - 116.0, size.y - 46.0);
+        if !shown.guide.knows(Lesson::Build) {
+            self.sights(shown, at + Vec2::new(112.0, 0.0));
+            return;
+        }
+        self.sights(shown, at);
         let over = self.zone(at, Vec2::new(106.0, 36.0), Press::Build);
         self.rect(
             at + Vec2::new(0.0, 2.0),
@@ -1602,12 +1623,19 @@ impl Hud {
             },
         );
         self.centred(words, at, Vec2::new(106.0, 36.0), 18.0, paper(1.0));
-        let others = [
+    }
+
+    /// The smaller buttons beside it.
+    fn sights(&mut self, shown: &Shown, at: Vec2) {
+        let mut others = vec![
             (shown.walls.words(), 92.0, Press::Walls),
             ("Street", 62.0, Press::Street),
             ("Home file", 84.0, Press::Files),
             ("Help", 54.0, Press::Help),
         ];
+        if !shown.guide.knows(Lesson::Street) {
+            others.remove(1);
+        }
         let wide: f32 = others.iter().map(|(_, wide, _)| wide + 4.0).sum::<f32>() + 8.0;
         let from = Vec2::new(at.x - wide - 6.0, at.y + 2.0);
         self.slip(from, Vec2::new(wide, 32.0), 0.94, 8.0);
@@ -1807,51 +1835,165 @@ impl Hud {
         }
     }
 
-    fn help(&mut self, size: Vec2) {
+    /// What the tutorial has to say, above the buttons.
+    fn guide(&mut self, shown: &Shown, size: Vec2) {
+        let guide = shown.guide;
+        let wide = 344.0;
+        let begins = guide.begins();
+        let (title, tall) = match (guide.shows(), begins) {
+            (Some(lesson), _) => (lesson.words().0, 122.0),
+            (None, Some(_)) => ("To begin with", 186.0),
+            (None, None) => return,
+        };
+        let at = size - Vec2::new(wide + 10.0, tall + 58.0);
+        self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
+        self.rect(at, Vec2::new(5.0, tall), 2.5, clay());
+        self.text(title, at + Vec2::new(18.0, 25.0), 17.0, clay());
+        let mut y = at.y + 46.0;
+        if let Some(lesson) = guide.shows() {
+            for line in lesson.words().1 {
+                self.fitted(
+                    line,
+                    Vec2::new(at.x + 18.0, y),
+                    14.0,
+                    wide - 30.0,
+                    ink(0.85),
+                );
+                y += 18.0;
+            }
+            self.point_out(lesson);
+        } else {
+            for start in Start::ALL {
+                let (what, how) = start.words();
+                let open = begins.is_some_and(|all| all.contains(&start));
+                let colour = if open { clay() } else { moss() };
+                self.rect(
+                    Vec2::new(at.x + 18.0, y - 9.0),
+                    Vec2::splat(9.0),
+                    4.5,
+                    colour,
+                );
+                let words = if open {
+                    what.to_owned()
+                } else {
+                    format!("{what}: done")
+                };
+                self.text(
+                    &words,
+                    Vec2::new(at.x + 36.0, y),
+                    14.0,
+                    ink(if open { 1.0 } else { 0.5 }),
+                );
+                let shade = ink(if open { 0.66 } else { 0.35 });
+                self.fitted(
+                    how,
+                    Vec2::new(at.x + 36.0, y + 14.0),
+                    12.5,
+                    wide - 48.0,
+                    shade,
+                );
+                y += 30.0;
+            }
+        }
+        let place = Vec2::new(at.x + wide - 82.0, at.y + tall - 30.0);
+        self.button("Got it", place, Vec2::new(70.0, 22.0), false, Press::Learnt);
+        let skip = "Skip the tutorial";
+        let place = Vec2::new(at.x + 14.0, at.y + tall - 30.0);
+        self.button(
+            skip,
+            place,
+            Vec2::new(ui::advance(skip, 14.0) + 18.0, 22.0),
+            false,
+            Press::Teach(false),
+        );
+    }
+
+    /// Frames the button a lesson is about.
+    fn point_out(&mut self, lesson: Lesson) {
+        let is_it = |press: &Press| match lesson {
+            Lesson::Life => matches!(press, Press::Life(true)),
+            Lesson::Build => matches!(press, Press::Build),
+            Lesson::Purse => matches!(press, Press::Purse),
+            Lesson::Street => matches!(press, Press::Street),
+            Lesson::Work => matches!(press, Press::Work(_)),
+            Lesson::Circles => matches!(press, Press::Circles(_)),
+            Lesson::Family => false,
+        };
+        let mut found = self.zones.iter().find(|zone| is_it(&zone.press));
+        if found.is_none() && matches!(lesson, Lesson::Work | Lesson::Circles) {
+            // It is on the other side of the slip.
+            let life = |zone: &&Zone| zone.press == Press::Life(true);
+            found = self.zones.iter().find(life);
+        }
+        let found = found.map(|zone| (zone.at / self.unit, zone.size / self.unit));
+        let Some((at, size)) = found else { return };
+        let (at, size) = (at - 3.0, size + 6.0);
+        for (from, long) in [
+            (at, Vec2::new(size.x, 2.0)),
+            (at + Vec2::new(0.0, size.y - 2.0), Vec2::new(size.x, 2.0)),
+            (at, Vec2::new(2.0, size.y)),
+            (at + Vec2::new(size.x - 2.0, 0.0), Vec2::new(2.0, size.y)),
+        ] {
+            self.rect(from, long, 1.0, clay());
+        }
+    }
+
+    fn help(&mut self, guide: &Guide, size: Vec2) {
         let lines = [
             (
                 "Click somebody",
                 "to see how they are and to tell them what to do",
+                None,
             ),
             (
                 "Click a thing, a person or the floor",
                 "to choose what the selected one does there",
+                None,
             ),
             (
                 "Everybody",
                 "looks after themselves, and wants something of their own",
+                None,
             ),
             (
                 "Their life",
                 "on a slip: wish, work, how they stand at home and in their circles",
+                Some(Lesson::Life),
             ),
             (
                 "The money",
                 "opens the household's book: wages, bills, what is eaten, the house rules",
+                Some(Lesson::Purse),
             ),
             (
                 "Street",
                 "the neighbours: who is in, who owes whom, asking over, what is offered",
+                Some(Lesson::Street),
             ),
             (
                 "What they make",
                 "can be given, lent or sold while a neighbour is with you, or you with them",
+                Some(Lesson::Street),
             ),
             (
                 "The garden",
                 "is sown, watered and picked, and goes into what is cooked",
+                None,
             ),
             (
                 "Build",
                 "stops the time; draw walls, choose pieces, click to put them down",
+                Some(Lesson::Build),
             ),
             (
                 "Drag with the right button",
                 "to move the picture; with the middle one to turn it",
+                None,
             ),
             (
                 "Wheel",
                 "to come closer; with fingers: drag, pinch and twist",
+                None,
             ),
         ];
         let keys = [
@@ -1862,7 +2004,7 @@ impl Hud {
             (controls::TURN_PIECE, "turns a piece"),
             (controls::WALLS, "shows the walls cut, up or down"),
         ];
-        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 388.0);
+        let (wide, tall) = (560.0_f32.min(size.x - 20.0), 420.0);
         let at = (size - Vec2::new(wide, tall)) / 2.0;
         self.slip(at, Vec2::new(wide, tall), 0.97, 12.0);
         self.text("How to play", at + Vec2::new(16.0, 28.0), 19.0, clay());
@@ -1874,7 +2016,9 @@ impl Hud {
             Press::Help,
         );
         let mut y = at.y + 52.0;
-        for (what, does) in lines {
+        // What the tutorial has not come to yet is not named either.
+        let known = |lesson: &Option<Lesson>| lesson.is_none_or(|lesson| guide.knows(lesson));
+        for (what, does, _) in lines.into_iter().filter(|(.., lesson)| known(lesson)) {
             self.text(what, Vec2::new(at.x + 16.0, y), 14.0, ink(1.0));
             let x = at.x + 24.0 + ui::advance(what, 14.0);
             self.fitted(
@@ -1901,5 +2045,17 @@ impl Hud {
             self.text(&key, Vec2::new(x + 7.0, line + 1.0), 13.0, ink(1.0));
             self.text(does, Vec2::new(x + long + 8.0, line + 1.0), 14.0, ink(0.7));
         }
+        let words = if guide.is_over() {
+            "Begin the tutorial again"
+        } else {
+            "Skip the tutorial and have everything now"
+        };
+        self.button(
+            words,
+            at + Vec2::new(16.0, tall - 36.0),
+            Vec2::new(ui::advance(words, 14.0) + 24.0, 24.0),
+            false,
+            Press::Teach(guide.is_over()),
+        );
     }
 }

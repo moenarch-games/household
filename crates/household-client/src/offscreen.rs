@@ -246,6 +246,8 @@ pub fn run(args: &Args) -> Result<(), String> {
     for panel in &args.open {
         match panel.as_str() {
             "help" => game.pressed(Press::Help),
+            "tutorial" => game.teach(true),
+            "lesson" => game.next_lesson(),
             "files" => game.pressed(Press::Files),
             "purse" => game.pressed(Press::Purse),
             "street" => game.pressed(Press::Street),

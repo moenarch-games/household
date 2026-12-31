@@ -7,6 +7,7 @@
 use crate::build::fits;
 use crate::catalogue::{Catalogue, Need, plain};
 use crate::family::{MOST_AT_HOME, WAITS};
+use crate::feast::{YEAR, born};
 use crate::grid::{Spot, TILE};
 use crate::grow::{Crop, LARDER, RIPE, WATERED, WITHERS};
 use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, ThingKind, pairs};
@@ -27,7 +28,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -287,6 +288,12 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
     let pupil = it.job.as_ref().is_some_and(Job::is_school);
     let grown = it.job.is_some() && !pupil;
     ensure(if it.is_child() { !grown } else { !pupil }, "a child")?;
+    let days = [Some(it.born), it.wed].into_iter().flatten();
+    let day = it.feted.as_ref().is_none_or(|day| day.by.len() <= 512);
+    ensure(
+        day && days.into_iter().all(|day| u64::from(day) < YEAR),
+        "somebody's days",
+    )?;
     let wished = it.wish.is_none_or(|w: Wished| {
         (0..=100).contains(&w.best) && w.moved < 1 << 40 && w.since < 1 << 40
     });
@@ -537,6 +544,10 @@ impl World {
             {
                 person.spot = cell.middle();
             }
+            // Whoever came as a child has their birthday when they are grown up.
+            if let Some(age) = person.age {
+                person.born = born(self.day(), age);
+            }
             // The day is another one here, and nobody has missed what began before they came.
             person.worked = None;
             if self.due_at_work(&person).is_some_and(|left| left < 0) {
@@ -674,6 +685,7 @@ impl Home {
             person.feelings.retain(|id, _| here.contains(id));
             person.kin.retain(|id, _| here.contains(id));
             person.in_touch.clear();
+            person.feted = None;
             person.wish = person
                 .wish
                 .filter(|w| !matches!(w.what, Wish::Friend(other) if !here.contains(&other)));

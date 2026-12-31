@@ -8,6 +8,7 @@ use crate::chance::{Chance, hash};
 use crate::circle::{Circle, Rule};
 use crate::evening::Held;
 use crate::family::Coming;
+use crate::feast::Feast;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
 use crate::pass::{Offered, Terms};
@@ -421,6 +422,19 @@ pub enum Event {
     OutOfTouch {
         by: PersonId,
         other: PersonId,
+    },
+    /// Somebody has their birthday, or a couple its wedding day, today or tomorrow.
+    DayComing {
+        whose: PersonId,
+        what: Feast,
+        tomorrow: bool,
+    },
+    /// It is over: how many thought of it, and who of the family did not.
+    DayOver {
+        whose: PersonId,
+        what: Feast,
+        by: u8,
+        missed: Vec<PersonId>,
     },
     /// A piece was taken for what the household owes.
     Taken {
@@ -891,7 +905,7 @@ impl World {
                 match manner {
                     Manner::Teach => self.may_teach(id, person, with, other)?,
                     Manner::Learn => self.may_teach(with, other, id, person)?,
-                    Manner::Court | Manner::Propose => {
+                    Manner::Court | Manner::Propose | Manner::Congratulate => {
                         self.would_agree((id, person), (with, other), manner)?;
                     }
                     _ => {}
@@ -1048,6 +1062,7 @@ impl World {
         if self.state.step.is_multiple_of(HOUR) {
             self.hour_of_money();
             self.hour_of_families();
+            self.hour_of_feasts();
             self.hour_of_street();
             self.hour_of_growth();
         }

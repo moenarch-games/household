@@ -987,6 +987,25 @@ def pot():
     return s
 
 
+def cake():
+    """On a foot, with candles that burn."""
+    s = Shape("prop.cake")
+    s.lathe([(0.075, 0.0), (0.024, 0.018), (0.020, 0.045), (0.143, 0.058), (0.108, 0.066)], "gloss", WHITE, sides=16)
+    s.lathe([(0.111, 0.064), (0.111, 0.128)], "paint", (196, 138, 84), sides=16)
+    s.lathe([(0.1125, 0.092), (0.115, 0.098), (0.1125, 0.104)], "paint", CLAY, sides=16)
+    s.lathe([(0.114, 0.124), (0.118, 0.136), (0.108, 0.147), (0.0, 0.149)], "paint", CREAM, sides=16)
+    for k in range(7):
+        turn = math.tau * k / 7
+        s.ball((0.107 * math.sin(turn), 0.128 - 0.004 * (k % 3), 0.107 * math.cos(turn)), (0.022, 0.030 + 0.006 * (k % 2), 0.022), "paint", CREAM, 1)
+        s.ball((0.086 * math.sin(turn + 0.45), 0.153, 0.086 * math.cos(turn + 0.45)), (0.024, 0.022, 0.024), "paint", CLAY, 1)
+    for k in range(5):
+        turn = math.tau * k / 5
+        x, z = 0.046 * math.sin(turn), 0.046 * math.cos(turn)
+        s.rod([(x, 0.145, z), (x, 0.200, z)], 0.0045, "paint", (TEAL, MUSTARD, BLUE)[k % 3], 5)
+        s.ball((x, 0.212, z), (0.009, 0.022, 0.009), "glow", (255, 214, 120), 1)
+    return s
+
+
 def helping():
     s = Shape("prop.plate")
     plate(s)
@@ -1678,7 +1697,7 @@ PIECES = {
     "vegetable-bed": vegetable_bed, "vegetable-bed.sown": bed_sown, "vegetable-bed.young": bed_young, "vegetable-bed.ripe": bed_ripe,
     "apple-tree": apple_tree, "apple-tree.young": apple_young, "apple-tree.ripe": apple_ripe, "bench.garden": garden_bench,
     "prop.guitar": held_guitar, "prop.saw": saw, "prop.hoe": hoe,
-    "prop.pot": pot, "prop.plate": helping, "prop.dirty": dirty, "prop.book": book, "prop.brush": brush, "prop.can": can, "prop.groceries": groceries, "prop.snack": snack,
+    "prop.pot": pot, "prop.cake": cake, "prop.plate": helping, "prop.dirty": dirty, "prop.book": book, "prop.brush": brush, "prop.can": can, "prop.groceries": groceries, "prop.snack": snack,
     "garden.lawn": lawn, "garden.tuft": lambda: tufts("garden.tuft", 5, False), "garden.flower": lambda: tufts("garden.flower", 4, True), "garden.street": street, "garden.hedge": hedge, "garden.fence": fence, "garden.tree": tree, "garden.streetlamp": streetlamp,
 }
 

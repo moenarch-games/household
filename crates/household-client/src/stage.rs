@@ -226,6 +226,7 @@ fn prop(hands: Prop) -> &'static str {
     match hands {
         Prop::Groceries => "prop.groceries",
         Prop::Pot => "prop.pot",
+        Prop::Cake => "prop.cake",
         Prop::Plate => "prop.plate",
         Prop::Dirty => "prop.dirty",
         Prop::Book => "prop.book",
@@ -720,6 +721,7 @@ impl Stage {
         let catalogue = view.sim.catalogue();
         let shown = lot.things.iter().filter_map(|(&id, thing)| {
             let name = match thing.kind {
+                ThingKind::Meal { cake: true, .. } => "prop.cake",
                 ThingKind::Meal { .. } => "prop.pot",
                 ThingKind::Helping { .. } => "prop.plate",
                 ThingKind::Dirty { .. } => "prop.dirty",

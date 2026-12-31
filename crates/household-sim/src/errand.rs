@@ -6,6 +6,7 @@ use crate::catalogue::{
 };
 use crate::circle::Rule;
 use crate::evening::{BEFORE, LUCK};
+use crate::feast::{CAKE, TROUBLE};
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
 use crate::person::{
@@ -733,7 +734,7 @@ impl World {
                     at: Spotted::Floor(at.map_or(person.spot, |(spot, _)| spot)),
                     offer: None,
                     movement: Movement::Reach,
-                    prop: Some(Prop::Pot),
+                    prop: person.hands.or(Some(Prop::Pot)),
                     steps: minutes(1, 1),
                 })
             }
@@ -915,7 +916,10 @@ impl World {
         if teaches {
             return self.teach(id, person, with, manner == Manner::Teach, done);
         }
-        if matches!(manner, Manner::Court | Manner::Propose) {
+        if matches!(
+            manner,
+            Manner::Court | Manner::Propose | Manner::Congratulate
+        ) {
             return self.speak_out((id, person), with, manner);
         }
         let moods = (person.mood() + other.mood() - 110) / 4;
@@ -983,6 +987,12 @@ impl World {
             task.tally = (how, how);
         }
         self.settle_talk((id, person), with, false);
+        if agrees && manner == Manner::Congratulate {
+            let now = self.state.step;
+            if let Some(other) = self.state.people.get_mut(&with) {
+                other.hail(id, now);
+            }
+        }
         self.tell(Event::Said {
             person: id,
             with,
@@ -1146,7 +1156,10 @@ impl World {
                 let (price, fresh) =
                     self.take_larder(person.household, own + guests * GUEST_SHARE, fare);
                 let extra = price * guests * GUEST_SHARE / (own + guests * GUEST_SHARE).max(1);
-                self.buy_food(person.household, price);
+                let feted = self.cake_for(id, person, home);
+                let cake = !feted.is_empty();
+                self.bake_for(id, person, &feted);
+                self.buy_food(person.household, price + CAKE * i32::from(cake));
                 let portions = own + guests;
                 let skill = person.skill(Skill::Cooking);
                 let hob = errand
@@ -1156,6 +1169,7 @@ impl World {
                 let quality = Self::dinner(skill, hob.unwrap_or(100), fare)
                     + i32::from(task.tally.0)
                     + fresh
+                    + TROUBLE * i32::from(cake)
                     + luck;
                 if guests > 0 && self.has_evening(person.household, home) {
                     self.cooked_for(person.household, extra, quality.clamp(5, 100));
@@ -1165,16 +1179,17 @@ impl World {
                     quality: quality.clamp(5, 100) as i16,
                     since: step,
                     by: Some(id),
+                    cake,
                 };
                 let pot = self.make(home, kind, At::Hands(id));
                 if let Some(task) = person.queue.first_mut() {
                     task.thing = Some(pot);
                 }
-                person.hands = Some(Prop::Pot);
+                person.hands = Some(if cake { Prop::Cake } else { Prop::Pot });
                 self.practise(id, person, Skill::Cooking, 30);
             }
             (Activity::Cook { .. }, 4) => {
-                person.hands = None;
+                let has_cake = person.hands.take() == Some(Prop::Cake);
                 let Some(pot) = task.thing else { return };
                 let table = |_: Spot, kind: &Kind| kind.serves(Service::Table);
                 let slot = self.pot_slot(home, person.spot, table);
@@ -1201,8 +1216,9 @@ impl World {
                 }
                 if self.guests(home).next().is_some() {
                     self.call_to_table(id, home, pot);
-                } else if self.has_rule(person.household, Rule::Dinner)
-                    && matches!(self.minute() / 60, 17..=20)
+                } else if has_cake
+                    || self.has_rule(person.household, Rule::Dinner)
+                        && matches!(self.minute() / 60, 17..=20)
                 {
                     self.call_family((id, person), home, pot);
                 }
@@ -1285,6 +1301,7 @@ impl World {
                     visit.fed = visit.fed.max(quality);
                 }
                 self.dine_with_guests((id, person), home, quality);
+                self.feast((id, person), home, quality);
                 if self.is_everybody_eating(person, home) {
                     self.dine(person.household, person, quality);
                 }

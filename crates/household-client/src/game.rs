@@ -20,6 +20,7 @@ use crate::store::{self, Kept};
 use crate::{TICK, light, words};
 use choices::{Deed, Hit};
 use hand::Hand;
+use household_sim::feast::Feast;
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId};
 use household_sim::pass::Terms;
@@ -528,6 +529,55 @@ impl Game {
                 if ours(by) {
                     self.note(words, true);
                 }
+                return;
+            }
+            Event::DayComing {
+                whose,
+                what,
+                tomorrow,
+            } => {
+                let when = if tomorrow { "Tomorrow" } else { "Today" };
+                let what = words::feast(what);
+                let partner = self.sim.person(whose).and_then(Person::partner);
+                let whom = match partner.filter(|_| what == words::feast(Feast::Wedding)) {
+                    Some((with, _)) => format!("{} and {}", self.call(whose), self.call(with)),
+                    None => self.call(whose).to_owned(),
+                };
+                let words = format!("{when} is {whom}'s {what}");
+                return self.tell_of_family([whose, whose], words, false);
+            }
+            Event::DayOver {
+                whose,
+                what,
+                by,
+                ref missed,
+            } => {
+                let (what, whom) = (words::feast(what), self.call(whose));
+                let ours =
+                    |id: PersonId| (self.sim.person(id)).is_some_and(|p| p.household == ours);
+                // A household hears of what it let go by, and of how its own people's days were.
+                let late: Vec<PersonId> = (missed.iter().copied())
+                    .filter(|&id| ours(whose) || ours(id))
+                    .collect();
+                let (words, bad) = if by == 0 && (ours(whose) || !late.is_empty()) {
+                    (format!("Nobody thought of {whom}'s {what}"), true)
+                } else if !late.is_empty() {
+                    let late = words::names(&self.sim, &late);
+                    (format!("{late} did not think of {whom}'s {what}"), true)
+                } else if ours(whose) {
+                    let many = if by == 1 {
+                        "one".into()
+                    } else {
+                        by.to_string()
+                    };
+                    (
+                        format!("{whom}'s {what} was a good one: {many} thought of it"),
+                        false,
+                    )
+                } else {
+                    return;
+                };
+                self.note(words, bad);
                 return;
             }
             Event::Accident(person) => {

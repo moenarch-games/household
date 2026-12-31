@@ -5,6 +5,7 @@
 //! somebody only among those who were children when they were ([`World::could_pair`]).
 
 use crate::catalogue::Skill;
+use crate::feast::day_of_year;
 use crate::home::HouseholdId;
 use crate::person::{HOUR, Look, Moment, Person, PersonId, Trait, Whereabouts};
 use crate::starter::look;
@@ -276,6 +277,7 @@ impl World {
         match manner {
             Manner::Court => self.may_court(one, other),
             Manner::Propose => self.may_marry(one, other).map(|_| ()),
+            Manner::Congratulate => self.may_congratulate(one.0, other.1),
             _ => Ok(()),
         }
     }
@@ -299,12 +301,14 @@ impl World {
         let marries = manner == Manner::Propose;
         let kin = if marries { Kin::Spouse } else { Kin::Partner };
         let now = self.state.step;
+        let today = day_of_year(self.day());
         let theirs = other.household;
         let Some(other) = self.state.people.get_mut(&with) else {
             return;
         };
         for (p, q) in [(&mut *person, with), (&mut *other, id)] {
             p.kin.insert(q, kin);
+            p.wed = marries.then_some(today);
             p.like(q, 8, 10);
             p.feel(Moment::Family, Some(q), now);
         }
@@ -407,6 +411,7 @@ impl World {
         }
         for (p, q) in [(person, with), (other, id)] {
             p.kin.remove(&q);
+            p.wed = None;
             p.feel(Moment::Parted, Some(q), now);
         }
         self.tell(Event::Parted {
@@ -540,6 +545,7 @@ impl World {
         let traits = chance.pick(&traits).copied().into_iter().collect();
         let mut child = Person::new(name, household, child_look(skin, hair, top, outfit), traits);
         (child.age, child.worked) = (Some(0), Some(today));
+        child.born = day_of_year(today);
         child.job = Some(Job::new(Line::School, 0));
         let id = self.add_person(child, lot);
         for parent in parents {

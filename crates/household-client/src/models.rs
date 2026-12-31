@@ -318,7 +318,7 @@ fn standin(name: &str) -> Option<MeshData> {
             (v(-0.22, 0.0, -0.45), v(0.22, 0.2, 0.85)),
             (v(-0.1, 0.02, -0.78), v(0.1, 0.24, -0.5)),
         ],
-        "prop.pot" => vec![(v(-0.13, 0.0, -0.13), v(0.13, 0.14, 0.13))],
+        "prop.pot" | "prop.cake" => vec![(v(-0.13, 0.0, -0.13), v(0.13, 0.14, 0.13))],
         "prop.plate" | "prop.dirty" => vec![(v(-0.11, 0.0, -0.11), v(0.11, 0.025, 0.11))],
         "prop.book" => vec![(v(-0.12, 0.0, -0.09), v(0.12, 0.03, 0.09))],
         "prop.snack" | "prop.brush" | "prop.can" | "prop.groceries" => {

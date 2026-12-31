@@ -269,6 +269,8 @@ pub fn groups(sim: &World) -> Vec<String> {
 
 /// How far down an unfolded slip what is on its tabs begins.
 const TABS: f32 = 36.0;
+/// The line that says when their next day is.
+const FEAST: f32 = 21.0;
 
 /// Pieces on a page of the catalogue.
 const PAGE: usize = 8;
@@ -650,11 +652,14 @@ impl Hud {
         if shown.life {
             let works = person.job.as_ref().is_some_and(|job| !job.is_school());
             let work = if works { 63.0 } else { 0.0 };
+            let knows = shown.guide.knows(Lesson::Feasts);
+            let feast = if knows { FEAST } else { 0.0 };
             return TABS
                 + 21.0
                 + 24.0
                 + work
                 + 6.0
+                + feast
                 + known(person).count() as f32 * 17.0
                 + 24.0
                 + person.circles.len() as f32 * 17.0
@@ -837,6 +842,11 @@ impl Hud {
             ink(0.15),
         );
         y += 6.0;
+        if shown.guide.knows(Lesson::Feasts) {
+            let day = words::upper(&words::next_feast(sim, person));
+            line(self, &day, y, room, ink(0.8));
+            y += FEAST;
+        }
         let home = sim.standing_with_family(id, person);
         let words = home.map_or("Lives alone".into(), |standing| {
             format!("Family: {}", words::standing(standing))
@@ -1917,7 +1927,7 @@ impl Hud {
             Lesson::Street => matches!(press, Press::Street),
             Lesson::Work => matches!(press, Press::Work(_)),
             Lesson::Circles => matches!(press, Press::Circles(_)),
-            Lesson::Family => false,
+            Lesson::Family | Lesson::Feasts => false,
         };
         let mut found = self.zones.iter().find(|zone| is_it(&zone.press));
         if found.is_none() && matches!(lesson, Lesson::Work | Lesson::Circles) {
@@ -1974,6 +1984,11 @@ impl Hud {
                 "What they make",
                 "can be given, lent or sold while a neighbour is with you, or you with them",
                 Some(Lesson::Street),
+            ),
+            (
+                "Birthdays",
+                "congratulate; whoever cooks after four bakes a cake",
+                Some(Lesson::Feasts),
             ),
             (
                 "The garden",

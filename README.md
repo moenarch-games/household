@@ -80,6 +80,10 @@ no way of living that suits everybody).
   talk, dinner at one table, a game. To be in the same house is not enough. After more than a week they miss
   each other and think less of each other; to have time again after a while does both good. They look for a
   way themselves, and among relatives nobody counts who owes whom.
+- **There are days to celebrate.** Birthdays and wedding days come round every four weeks, and the game says so
+  the day before. A word is enough, and so is something they made; whoever cooks after four bakes a cake, and
+  everybody who sits round it counts. The more think of somebody, the longer they are glad. Family who forget
+  are thought less of, and the careless forget unless you tell them.
 - **Households owe each other.** Whoever only ever visits is let in less and less until they ask
   somebody back. Guests may sit, eat, read, watch, talk and learn; beds, kitchen and shower stay the
   hosts'.

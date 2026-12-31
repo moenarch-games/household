@@ -54,6 +54,9 @@ What people need and live for (owner, 2026-12-31, in one conversation):
   proposals).
 - **D17.i22** A tutorial: "some very basic tutorial. We should be able to start with 3-5 mechanics and then
   we should introduce a new one when needed, but not faster than every 5 minutes".
+- **D18.i25** Families celebrate (the owner chose "A, then B" from three proposals): "birthdays and anniversaries
+  that relatives and friends expect you to remember, and that bring people together".
+- **D19.i26** Good dinners count for whoever earned them (the B of the same choice).
 
 That is all the owner has said about this game. What follows from it is written as questions.
 
@@ -296,4 +299,15 @@ correction.
   calls for comes after twelve all the same, so that nothing stays hidden. Until its turn a thing has no
   button, but the game goes on by all its rules: bills are due and neighbours call. It can be skipped at any
   time and begun again in *Help*, and belongs to the player, so a new game does not start it over.
-  *Recommendation:* keep it, and watch somebody new play before adding more to it.
+  *Recommendation:* keep it, and watch somebody new play before adding more to it. Days to celebrate have come
+  since (D18.i25) as an eighth, once the neighbours are known and such a day is near.
+- **Q39.i25** How are days celebrated? *Interim* (after D18.i25): everybody has a birthday and every married
+  couple a wedding day, and both come round every 28 days, which is as long as a childhood: a child is grown up
+  on their birthday. Whoever congratulates, gives something they made or sits at a table with a cake on it has
+  thought of the day, once; each of them is felt for half a day. A cake is baked by whoever cooks from four
+  o'clock on where the one whose day it is lives, is a guest or is expected; it costs $12. Grown-up family who
+  they like and who let the day go by are thought less of, on a wedding day only the other one of the couple;
+  friends are welcome and not expected. People see to all of it themselves, but the careless forget. From two in
+  the afternoon nobody of a home that celebrates goes out for company, and its people are not to be had for
+  another evening, but by family of whoever is celebrated.
+  *Recommendation:* keep it, and leave out presents from a shop: what one makes says more.

@@ -305,6 +305,7 @@ impl Skill {
 pub enum Prop {
     Groceries,
     Pot,
+    Cake,
     Plate,
     Dirty,
     Book,

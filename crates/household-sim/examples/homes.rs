@@ -367,6 +367,11 @@ fn build(plan: &Plan) -> String {
     }
     if plan.file == "narrow" {
         world.relate(ids[0], ids[1], Kin::Spouse);
+        for id in &ids[..2] {
+            if let Some(person) = world.state.people.get_mut(id) {
+                person.wed = Some(21);
+            }
+        }
     }
     println!(
         "{}: {:?}, {} a week",

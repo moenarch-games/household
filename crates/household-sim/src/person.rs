@@ -3,6 +3,7 @@
 use crate::catalogue::{Key, Need, Prop, Service, Skill};
 use crate::circle::Circle;
 use crate::family::{DEAR, Kin};
+use crate::feast::{Feted, born_as};
 use crate::grid::{Spot, Turn};
 use crate::home::{HouseholdId, LotId, ObjectId, ids, pairs};
 use crate::street::{Asked, Visit};
@@ -213,6 +214,12 @@ pub enum Moment {
     Missing,
     /// They have had time for one again after a while.
     SeenAgain,
+    /// Somebody thought of their birthday or their wedding day.
+    Celebrated,
+    /// They sat at a table with a cake on it, and it was a good dinner.
+    Feasted,
+    /// Nobody thought of their day.
+    Forgotten,
 }
 
 impl Moment {
@@ -270,6 +277,10 @@ impl Moment {
             Self::Parted => (-14, 96),
             Self::Missing => (-5, 25),
             Self::SeenAgain => (6, 26),
+            // As long as there were many: see `feast`.
+            Self::Celebrated => (8, 12),
+            Self::Feasted => (4, 20),
+            Self::Forgotten => (-9, 48),
         }
     }
 }
@@ -407,6 +418,9 @@ pub enum Deed {
     /// Is a relative who lives elsewhere, and had time for them again after a while, or had none.
     KeptInTouch,
     NoTime,
+    /// Thought of their birthday or wedding day, or let it go by.
+    ThoughtOfDay,
+    ForgotDay,
 }
 
 impl Deed {
@@ -429,6 +443,7 @@ impl Deed {
                 | Self::PlayedTogether
                 | Self::MetInCircle
                 | Self::KeptInTouch
+                | Self::ThoughtOfDay
         )
     }
 }
@@ -536,6 +551,11 @@ pub struct Person {
     pub in_touch: BTreeMap<PersonId, u32>,
     /// Days since they came as a child; nothing for whoever was grown up when the game began.
     pub age: Option<u16>,
+    /// Their birthday and their wedding day, as days of a year: see `feast`.
+    pub born: u8,
+    pub wed: Option<u8>,
+    /// It is their day today.
+    pub feted: Option<Feted>,
     /// How far they belong somewhere, from 0 to 100, as it was at the last full hour.
     pub belongs: i16,
 }
@@ -584,6 +604,9 @@ impl Person {
             kin: BTreeMap::new(),
             in_touch: BTreeMap::new(),
             age: None,
+            born: born_as(name),
+            wed: None,
+            feted: None,
             belongs: 50,
         }
     }

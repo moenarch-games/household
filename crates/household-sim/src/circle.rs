@@ -393,10 +393,13 @@ impl World {
         home: LotId,
         meal: ThingId,
     ) {
+        // Without the rule everybody comes of their own accord: it is somebody's day.
+        let ruled = self.has_rule(person.household, Rule::Dinner);
+        let hungry = if ruled { 85 } else { 95 };
         let all: Vec<PersonId> = (self.others(home))
             .filter(|(_, other)| {
                 other.household == person.household
-                    && other.needs.of(Need::Food) < 85
+                    && other.needs.of(Need::Food) < hungry
                     && !self.is_asleep(other)
             })
             .map(|(id, _)| id)
@@ -414,12 +417,15 @@ impl World {
             });
             let told = task.is_some_and(|task| task.by.is_some());
             if !eats && !excused {
-                if !told && self.state.chance.percent(other.conforms() / 2 + 50) {
+                let comes = |world: &mut Self| {
+                    !ruled || world.state.chance.percent(other.conforms() / 2 + 50)
+                };
+                if !told && comes(self) {
                     self.stop(id, &mut other);
                     let now = self.state.step;
                     let task = other.task(Activity::Eat { meal }, Why::Called, None, now);
                     other.queue.insert(0, task);
-                } else {
+                } else if ruled {
                     self.break_rule(id, &other, home, Rule::Dinner);
                     person.mind(id, -2, Deed::BrokeRule);
                 }

@@ -3,8 +3,8 @@
 use household_sim::build::Build;
 use household_sim::catalogue::{Key, Skill};
 use household_sim::family::CHILDHOOD;
-use household_sim::grid::{Cell, Turn};
-use household_sim::home::{HouseholdId, LotId};
+use household_sim::grid::{Along, Cell, Edge, Turn};
+use household_sim::home::{HouseholdId, LotId, Object};
 use household_sim::person::{DAY, Deed, HOUR, Moment, Person, PersonId};
 use household_sim::wish::{Wish, Wished};
 use household_sim::work::Mark;
@@ -211,4 +211,128 @@ fn a_pretty_thing_counts_where_it_makes_a_dull_room_pleasant() {
     }
     assert!(it.world.has_dull_room(it.home));
     assert_eq!(seen, [true; 2]);
+}
+
+impl Home {
+    fn change(&mut self, what: Build) -> Vec<Event> {
+        self.world.take_events();
+        let lot = self.lot;
+        let done = self.world.apply(ME, &Command::Build { lot, what });
+        done.expect("it is built");
+        self.world.take_events()
+    }
+
+    /// Takes away what stands where the smaller bedroom is to be parted.
+    fn make_way(&mut self) {
+        let lot = self.world.state.lots.get_mut(&self.lot).unwrap();
+        let in_way = |object: &Object| object.kind.as_str() == "bookshelf";
+        lot.objects.retain(|_, object| !in_way(object));
+    }
+}
+
+/// The wall that parts the bedroom of the child from that of their uncle, and the door in it.
+const PARTED: Build = Build::Walls {
+    level: 0,
+    from: (11, 2),
+    to: (11, 5),
+};
+
+fn door() -> Build {
+    Build::Opening {
+        edge: Edge::new(11, 3, Along::Y),
+        kind: Some("door".into()),
+    }
+}
+
+fn housed(events: &[Event]) -> Vec<(PersonId, PersonId)> {
+    let all = events.iter().filter_map(|event| match event {
+        Event::Housed { by, whom } => Some((*by, *whom)),
+        _ => None,
+    });
+    all.collect()
+}
+
+#[test]
+fn who_paid_for_it_is_glad_of_a_room_built_for_their_child() {
+    let mut it = home();
+    let (ines, teo) = (it.named("Ines"), it.named("Teo"));
+    let (marlo, mika) = (it.named("Marlo"), it.named("Mika"));
+    it.make_way();
+    it.purse(3000, &[(teo, 1000)]);
+    // The game says so beforehand.
+    let would = it.world.would_be_glad(it.home, it.lot, &PARTED);
+    assert_eq!(would, [(teo, mika)]);
+    let events = it.change(PARTED);
+    assert_eq!(housed(&events), would);
+    assert_eq!(it.feels(teo, Moment::WellSpent), Some(Some(mika)));
+    assert_eq!(it.feels(ines, Moment::WellSpent), None);
+    let past = &it.world.state.people[&mika].feelings[&teo].past;
+    assert!(past.iter().any(|past| past.deed == Deed::ProvidedFor));
+    assert!(it.world.state.households[&it.home].built.is_empty());
+    // Without a door the other half is no room to live in.
+    it.person(teo).feelings.get_mut(&marlo).unwrap().liking = 60;
+    let events = it.change(door());
+    assert_eq!(housed(&events), [(teo, marlo)]);
+    // Torn down and built up again it is no news.
+    let (level, from, to) = (0, (11, 2), (11, 5));
+    it.change(Build::Clear { level, from, to });
+    assert_eq!(housed(&it.change(PARTED)), []);
+    assert_eq!(housed(&it.change(door())), []);
+}
+
+#[test]
+fn wages_wait_in_the_walls_until_somebody_sleeps_there() {
+    let mut it = home();
+    let (teo, mika) = (it.named("Teo"), it.named("Mika"));
+    it.purse(3000, &[(teo, 1000)]);
+    let built = |it: &Home| it.world.state.households[&it.home].built.get(&teo).copied();
+    // Paint where nobody has a room of their own gladdens nobody yet.
+    let tile = {
+        let bed = it.world.state.people[&mika].bed.unwrap();
+        it.world.state.lots[&it.lot].objects[&bed].cell.tile()
+    };
+    let paint = Some("dusk".into());
+    let events = it.change(Build::PaintRoom { tile, paint });
+    assert_eq!(housed(&events), []);
+    let paid = 1000 - it.brought(teo);
+    assert!(paid >= 25, "{paid}");
+    assert_eq!(built(&it), Some(paid));
+    // The uncle's bed goes elsewhere: now the room is the child's.
+    let bed = it.world.state.people[&it.named("Marlo")].bed.unwrap();
+    let ways = (4..26).flat_map(|x| (10..18).map(move |y| Cell::new(x, y)));
+    let mut ways = ways.flat_map(|cell| {
+        Turn::ALL.map(|turn| Build::Move {
+            object: bed,
+            cell,
+            turn,
+        })
+    });
+    let fits = |what: &Build| it.world.preview(it.home, it.lot, what).is_ok();
+    let what = ways.find(fits).expect("room for it");
+    assert_eq!(
+        it.world.would_be_glad(it.home, it.lot, &what),
+        [(teo, mika)]
+    );
+    assert_eq!(housed(&it.change(what)), [(teo, mika)]);
+    assert_eq!(built(&it), None);
+}
+
+#[test]
+fn the_first_night_makes_a_room_somebodys_own() {
+    let mut it = home();
+    let (teo, mika) = (it.named("Teo"), it.named("Mika"));
+    it.make_way();
+    it.person(mika).bed = None;
+    it.purse(3000, &[(teo, 1000)]);
+    let mut events = it.change(PARTED);
+    events.extend(it.change(door()));
+    assert!(!housed(&events).contains(&(teo, mika)));
+    for _ in 0..2 * DAY {
+        it.world.step();
+        if housed(&it.world.take_events()).contains(&(teo, mika)) {
+            assert!(it.world.state.people[&mika].bed.is_some());
+            return;
+        }
+    }
+    panic!("nobody is glad of the room");
 }

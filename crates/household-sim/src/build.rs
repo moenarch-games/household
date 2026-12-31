@@ -99,11 +99,19 @@ impl World {
             }),
             _ => None,
         };
+        let rooms = self.rooms_of(household, id);
         let parts = self.spend(household, price);
         self.state.lots.insert(id, lot);
         self.survey_again(id);
-        if let Some((kind, good)) = bought {
-            self.provided(&parts, &good, &kind);
+        match (what, bought) {
+            (_, Some((kind, good))) => self.provided(&parts, &good, &kind),
+            (Build::Buy { .. } | Build::Sell { .. }, None) => {}
+            _ => {
+                self.built(household, &parts, price);
+                if price >= 0 {
+                    self.housed(household, id, &rooms);
+                }
+            }
         }
         self.forget_pictures(id);
         let about = match what {
@@ -148,7 +156,7 @@ impl World {
     }
 
     /// The lot after a change, and its price: less than nothing when money comes back.
-    fn changed(
+    pub(crate) fn changed(
         &self,
         household: HouseholdId,
         id: LotId,

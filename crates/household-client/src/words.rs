@@ -1,11 +1,11 @@
 //! What is said about people and things: what somebody is doing, what comes next, why, and what
 //! troubles them. Always on the screen, so short.
 
+use household_sim::build::Build;
 use household_sim::catalogue::{Kind, Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
 use household_sim::evening::{Held, Thanks};
 use household_sim::family::Kin;
-use household_sim::grid::Tile;
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
 use household_sim::music::PLEASES;
@@ -344,22 +344,32 @@ pub fn good_for(world: &World, household: HouseholdId, kind: &Kind) -> Option<St
     } else {
         format!("For {}", names(world, &good))
     };
-    Some(match glad(world, household, kind, None) {
+    Some(match glad(world, household, kind) {
         Some(glad) => format!("{good}. {glad}"),
         None => good,
     })
 }
 
-/// Who would be glad to have earned a piece, at this place or wherever it stands.
-pub fn glad(
-    world: &World,
-    household: HouseholdId,
-    kind: &Kind,
-    at: Option<Tile>,
-) -> Option<String> {
-    let glad = world.would_gladden(household, kind, at);
-    let glad: Vec<PersonId> = glad.into_iter().map(|(by, _)| by).collect();
+/// Who would be glad to have earned a piece, wherever it stands.
+fn glad(world: &World, household: HouseholdId, kind: &Kind) -> Option<String> {
+    glad_ones(world, &world.would_gladden(household, kind, None))
+}
+
+fn glad_ones(world: &World, glad: &[(PersonId, PersonId)]) -> Option<String> {
+    let glad: Vec<PersonId> = glad.iter().map(|&(by, _)| by).collect();
     (!glad.is_empty()).then(|| format!("Glad: {}", names(world, &glad)))
+}
+
+/// Who would be glad to have earned a change to the home; of a room also whose it would be.
+pub fn would_be_glad(world: &World, what: &Build, glad: &[(PersonId, PersonId)]) -> Option<String> {
+    let ones = glad_ones(world, glad)?;
+    if matches!(what, Build::Buy { .. }) {
+        return Some(ones);
+    }
+    let mut whose: Vec<PersonId> = glad.iter().map(|&(_, whom)| whom).collect();
+    whose.sort_unstable();
+    whose.dedup();
+    Some(format!("A room for {}. {ones}", names(world, &whose)))
 }
 
 /// What they have brought home that still lies in the purse.

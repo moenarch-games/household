@@ -269,5 +269,11 @@ correction.
   knows whose wages lie in it and spends them before savings. Every $40 of somebody's own that goes into
   such a piece is felt for a day, up to a week; paying the bills for somebody dear counts for less.
   Meanwhile work goes better and does not bore them, and whoever the piece is for remembers it of them.
-  Walls, paint and dinners do not count yet. *Recommendation:* keep it, and let a room built for
-  somebody count next.
+  Dinners do not count yet. *Recommendation:* keep it.
+- **Q36.i17** When is a room built for somebody? *Interim* (after Q35.i15, which the owner agreed to
+  follow up): what goes into walls, doors, windows, paint and floors is remembered as the wages of whoever
+  earned it. When somebody then has a room of their own, closed, with a door, and slept in by nobody but
+  them and their partner, or theirs gets better than it ever was, whoever paid is glad of all they put in.
+  It may come when the last wall stands, when the bed is moved in, or after the first night there. Paint in
+  a room that is nobody's own gladdens nobody, and what is torn down and built up again is no news.
+  Neighbours build no rooms for each other yet. *Recommendation:* keep it.

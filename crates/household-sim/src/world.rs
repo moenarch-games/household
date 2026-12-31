@@ -107,6 +107,9 @@ pub struct Household {
     /// What each of them has brought home that has not been spent yet.
     #[serde(with = "pairs")]
     pub brought: BTreeMap<PersonId, i32>,
+    /// Whose wages have gone into building that has not given anybody a room yet.
+    #[serde(with = "pairs")]
+    pub built: BTreeMap<PersonId, i32>,
 }
 
 /// Everything there is, in one piece: what is saved, hashed and sent.
@@ -474,6 +477,11 @@ pub enum Event {
         by: PersonId,
         whom: PersonId,
         kind: Key,
+    },
+    /// Somebody's wages built a room for somebody dear, or for themselves.
+    Housed {
+        by: PersonId,
+        whom: PersonId,
     },
     /// A household nobody plays bought something.
     Furnished {
@@ -1049,8 +1057,13 @@ impl World {
                 if self.state.step.is_multiple_of(HOUR) {
                     self.hour_of_life(id, &mut person);
                 }
+                let (bed, home) = (person.bed, person.household);
                 self.live(id, &mut person);
+                let moved = person.bed != bed && person.household == home;
                 self.state.people.insert(id, person);
+                if moved {
+                    self.changed_beds(id, bed);
+                }
             }
         }
     }

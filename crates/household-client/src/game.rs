@@ -70,6 +70,8 @@ pub struct Game {
     shelf: Shelf,
     page: usize,
     said: Option<(Build, Said)>,
+    /// Who would be glad to have earned what the hand would build, and for whom.
+    glad: Vec<(PersonId, PersonId)>,
     walls: Walls,
     files: bool,
     /// The household's book is open.
@@ -128,6 +130,7 @@ impl Game {
             shelf: Shelf::default(),
             page: 0,
             said: None,
+            glad: Vec::new(),
             walls: Walls::Cut,
             files: false,
             purse: false,
@@ -328,6 +331,18 @@ impl Game {
                 };
                 (
                     format!("{earner} is glad: their work paid for the {what} {whom}"),
+                    false,
+                    "money",
+                )
+            }
+            Event::Housed { by, whom } => {
+                let Some(earner) = name(by) else { return };
+                let whom = match name(whom).filter(|_| whom != by) {
+                    Some(whom) => format!("{whom}'s room"),
+                    None => "a room of their own".into(),
+                };
+                (
+                    format!("{earner} is glad: their work paid for {whom}"),
                     false,
                     "money",
                 )
@@ -823,6 +838,7 @@ impl Game {
             return;
         }
         let said = self.sim.preview(self.household(), self.lot, &what);
+        self.glad = self.sim.would_be_glad(self.household(), self.lot, &what);
         self.said = Some((what, said));
     }
 
@@ -1430,26 +1446,19 @@ impl Game {
         let build = self.building.as_ref().map(|(hand, _)| {
             let household = self.sim.state.households.get(&home);
             let pictures = household.into_iter().flat_map(|h| h.pictures.values());
+            let glad = |what: &Build| {
+                let glad = words::would_be_glad(&self.sim, what, &self.glad);
+                glad.map_or(String::new(), |glad| format!(". {glad}"))
+            };
             let says = self.said.as_ref().map(|(what, said)| match said {
                 Ok((price, troubles)) => match (troubles.first(), *price) {
                     (Some(trouble), _) => {
-                        (words::home_trouble(&self.sim, self.lot, trouble), false)
+                        let trouble = words::home_trouble(&self.sim, self.lot, trouble);
+                        (format!("{trouble}{}", glad(what)), false)
                     }
-                    (None, 0) => ("Costs nothing".into(), true),
+                    (None, 0) => (format!("Costs nothing{}", glad(what)), true),
                     (None, price) if price < 0 => (format!("${} back", -price), true),
-                    (None, price) => {
-                        let glad = match what {
-                            Build::Buy { kind, cell, .. } => {
-                                let kind = self.sim.catalogue().kind_of(kind);
-                                kind.and_then(|kind| {
-                                    words::glad(&self.sim, home, kind, Some(cell.tile()))
-                                })
-                            }
-                            _ => None,
-                        };
-                        let glad = glad.map_or(String::new(), |glad| format!(". {glad}"));
-                        (format!("${price}{glad}"), true)
-                    }
+                    (None, price) => (format!("${price}{}", glad(what)), true),
                 },
                 Err(refusal) => (words::upper(&refusal.to_string()), false),
             });

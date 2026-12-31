@@ -27,7 +27,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -178,7 +178,10 @@ fn sound_household(it: &Household) -> Result<(), String> {
     });
     ensure(held, "the last evening")?;
     ensure(
-        it.brought.values().all(|by| purse(*by) && *by >= 0),
+        it.brought
+            .values()
+            .chain(it.built.values())
+            .all(|by| purse(*by) && *by >= 0),
         "wages",
     )?;
     for (id, meta) in it.pictures.iter().chain(&it.shown) {
@@ -521,6 +524,7 @@ impl World {
         theirs.held = None;
         // They begin anew here, with savings.
         theirs.brought.clear();
+        theirs.built.clear();
         self.state.households.insert(household, theirs);
         lot.owner = Some(household);
         let lot = self.add_lot(lot);
@@ -587,6 +591,7 @@ impl World {
             offers: Vec::new(),
             held: None,
             brought: BTreeMap::new(),
+            built: BTreeMap::new(),
         };
         self.state.households.insert(id, household);
         id

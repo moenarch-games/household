@@ -26,6 +26,7 @@ pub mod picture;
 pub mod plan;
 pub mod provide;
 pub mod purse;
+pub mod room;
 pub mod save;
 pub mod starter;
 pub mod street;

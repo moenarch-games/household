@@ -9,6 +9,7 @@ use crate::person::{DAY, Deed, Moment, PLEASANT, Person, PersonId};
 use crate::survey::NEEDED;
 use crate::wish::Wish;
 use crate::world::{Event, World};
+use std::collections::BTreeMap;
 
 /// How much of somebody's own wages has to be in it for them to feel it.
 pub const FELT: i32 = 25;
@@ -18,6 +19,15 @@ const A_DAY: u64 = 40;
 const DEAR: i32 = 40;
 /// The least quality of a bed one sleeps well in.
 const GOOD_BED: i32 = 80;
+
+/// How much of an amount each has in it who has something in a sum.
+pub(crate) fn parts_of(sum: &BTreeMap<PersonId, i32>, amount: i32) -> Vec<(PersonId, i32)> {
+    let all: i64 = sum.values().map(|&by| i64::from(by)).sum();
+    let amount = i64::from(amount.max(0)).min(all);
+    let part = |by: i32| (amount * i64::from(by) / all.max(1)) as i32;
+    let parts = sum.iter().map(|(&id, &by)| (id, part(by)));
+    parts.filter(|&(_, part)| part > 0).collect()
+}
 
 impl Person {
     /// Whether they hold somebody dear: family they are not at odds with, or a friend.
@@ -42,15 +52,9 @@ impl Person {
 impl World {
     /// Whose wages a price would come out of, and how much of each: what was brought home goes
     /// before savings.
-    fn parts(&self, household: HouseholdId, price: i32) -> Vec<(PersonId, i32)> {
-        let Some(home) = self.state.households.get(&household) else {
-            return Vec::new();
-        };
-        let all: i64 = home.brought.values().map(|&by| i64::from(by)).sum();
-        let price = i64::from(price.max(0)).min(all);
-        let part = |by: i32| (price * i64::from(by) / all.max(1)) as i32;
-        let parts = home.brought.iter().map(|(&id, &by)| (id, part(by)));
-        parts.filter(|&(_, part)| part > 0).collect()
+    pub(crate) fn parts(&self, household: HouseholdId, price: i32) -> Vec<(PersonId, i32)> {
+        let home = self.state.households.get(&household);
+        home.map_or(Vec::new(), |home| parts_of(&home.brought, price))
     }
 
     /// Takes money out of a purse, and says whose wages it was.
@@ -175,7 +179,7 @@ impl World {
 
     /// Whom of these somebody would rather have earned something for than any other: family,
     /// then friends, then themselves.
-    fn dearest(&self, by: PersonId, good: &[PersonId]) -> Option<PersonId> {
+    pub(crate) fn dearest(&self, by: PersonId, good: &[PersonId]) -> Option<PersonId> {
         let person = self.person(by)?;
         let dear = good.iter().copied();
         let dear = dear.filter(|&id| id != by && person.holds_dear(id));
@@ -209,24 +213,29 @@ impl World {
     /// A piece was bought that does some of the household good: those whose wages went into it
     /// are glad, and whoever it is for remembers it of them.
     pub(crate) fn provided(&mut self, parts: &[(PersonId, i32)], good: &[PersonId], kind: &Key) {
-        let now = self.state.step;
         for &(by, part) in parts.iter().filter(|(_, part)| *part >= FELT) {
             let Some(whom) = self.dearest(by, good) else {
                 continue;
             };
-            let other = (whom != by).then_some(whom);
-            if let Some(person) = self.state.people.get_mut(&by) {
-                let long = u64::from(part.unsigned_abs()) * DAY / A_DAY;
-                person.go_on_feeling(Moment::WellSpent, other, now, long);
-            }
-            if let Some(person) = other.and_then(|id| self.state.people.get_mut(&id)) {
-                person.remember(by, 3, Deed::ProvidedFor);
-            }
+            self.gladden(by, whom, part);
             self.tell(Event::Provided {
                 by,
                 whom,
                 kind: kind.clone(),
             });
+        }
+    }
+
+    /// So much of what somebody earned went into something good for somebody.
+    pub(crate) fn gladden(&mut self, by: PersonId, whom: PersonId, part: i32) {
+        let now = self.state.step;
+        let other = (whom != by).then_some(whom);
+        if let Some(person) = self.state.people.get_mut(&by) {
+            let long = u64::from(part.unsigned_abs()) * DAY / A_DAY;
+            person.go_on_feeling(Moment::WellSpent, other, now, long);
+        }
+        if let Some(person) = other.and_then(|id| self.state.people.get_mut(&id)) {
+            person.remember(by, 3, Deed::ProvidedFor);
         }
     }
 

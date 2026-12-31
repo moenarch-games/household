@@ -510,6 +510,8 @@ pub struct Person {
     pub met: Vec<Met>,
     /// The bed they think of as theirs: the one they last slept in.
     pub bed: Option<ObjectId>,
+    /// How much was done up in the room of their own that somebody's wages gave them.
+    pub given: Option<u16>,
     /// The home where they are a guest now.
     pub visit: Option<Visit>,
     /// The evening they have said they will come to.
@@ -562,6 +564,7 @@ impl Person {
             wish: None,
             met: Vec::new(),
             bed: None,
+            given: None,
             visit: None,
             asked: None,
             circles: BTreeSet::new(),

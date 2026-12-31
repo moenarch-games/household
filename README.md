@@ -62,6 +62,8 @@ no way of living that suits everybody).
   does somebody they love good: a better bed, a game for the child, a pleasant room, what they wish for. They
   know what they work for, and work goes better. So it does when their wages keep the family's home. Money
   that only lies in the purse gladdens nobody. The shop says whom a piece is good for and who would be glad.
+  A room counts too: what went into walls, doors, paint and floors is felt once somebody has a room of their own
+  by it, or a better one.
 - **Skills grow and fade.** Cooking, painting, learning, music, woodwork and gardening change what comes
   out: better dinners, dearer pictures, a room that listens, a larger harvest, a step up. Two hours a day teach, more does little, and what is left lying is
   forgotten. Whoever knows more can show the others, if they like them enough.

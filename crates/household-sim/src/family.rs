@@ -327,6 +327,7 @@ impl World {
         };
         let share = old.money.max(0) / heads.max(1);
         old.money -= share;
+        old.built.remove(&who);
         let brought = old.brought.remove(&who).unwrap_or(0).min(share);
         if let Some(new) = homes.get_mut(&to) {
             new.money += share;
@@ -341,6 +342,7 @@ impl World {
         let Some(new) = self.home_of(to) else { return };
         person.household = to;
         (person.visit, person.asked, person.bed) = (None, None, None);
+        person.given = None;
         match &mut person.at {
             Whereabouts::Lot(lot) if *lot == new => {}
             Whereabouts::Lot(lot) => {

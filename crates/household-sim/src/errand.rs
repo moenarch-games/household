@@ -531,6 +531,9 @@ impl World {
         let Some((kind, offer)) = self.offer(home, Some((object, index))) else {
             return Next::Fail(Setback::Gone);
         };
+        if offer.asleep && task.stage == 0 && !self.may_lie(person, home, object) {
+            return wait(Setback::Taken);
+        }
         if let (Some(work), 0) = (offer.tends, task.stage) {
             let it = self.lot(home).and_then(|lot| lot.objects.get(&object));
             if !it.is_some_and(|it| it.wants(kind, work)) {
@@ -898,6 +901,9 @@ impl World {
         if teaches {
             return self.teach(id, person, with, manner == Manner::Teach, done);
         }
+        if matches!(manner, Manner::Court | Manner::Propose) {
+            return self.speak_out((id, person), with, manner);
+        }
         let moods = (person.mood() + other.mood() - 110) / 4;
         let how = match manner {
             Manner::Joke => other.mood() / 2 - 30,
@@ -946,6 +952,29 @@ impl World {
             well,
         });
         over
+    }
+
+    /// Somebody says what they have come to say, and the other answers for themselves.
+    fn speak_out(
+        &mut self,
+        (id, person): (PersonId, &mut Person),
+        with: PersonId,
+        manner: Manner,
+    ) -> bool {
+        let other = self.person(with).map(|other| (with, other));
+        let agrees =
+            other.is_some_and(|other| self.would_agree((id, person), other, manner).is_ok());
+        if let Some(task) = person.queue.first_mut() {
+            let how = i8::from(agrees);
+            task.tally = (how, how);
+        }
+        self.settle_talk((id, person), with, false);
+        self.tell(Event::Said {
+            person: id,
+            with,
+            well: agrees,
+        });
+        true
     }
 
     /// What two keep of a talk that has come to its end, however it did. If they stopped because
@@ -1312,6 +1341,9 @@ impl World {
             (Activity::Visit { to }, _) => self.set_out(id, person, Some(to)),
             (Activity::GoHome, _) => self.set_out(id, person, None),
             (Activity::Meet { circle }, _) => self.leave_for_circle(id, person, home, circle),
+            (Activity::Talk { with, manner }, _) if task.tally.0 > 0 => {
+                self.agree((id, person), with, manner);
+            }
             _ => {}
         }
     }

@@ -3,6 +3,7 @@
 
 use household_sim::catalogue::{Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
+use household_sim::family::Kin;
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
 use household_sim::music::PLEASES;
@@ -73,7 +74,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::NiceRoom => "likes this room",
         Moment::Mess => "the room is a mess",
         Moment::Paid => "was paid",
-        Moment::MissedWork => "missed work",
+        Moment::MissedWork => "missed a day",
         Moment::Sold => "sold something they made",
         Moment::Alone => "feels alone",
         Moment::Fulfilled => "has got what they wished for",
@@ -96,6 +97,8 @@ fn moment(what: Moment) -> &'static str {
         Moment::Heard => "was listened to",
         Moment::Harvested => "brought in a harvest",
         Moment::CastOut => "was cast out",
+        Moment::Family => "is glad for the family",
+        Moment::Parted => "is alone again",
     }
 }
 
@@ -107,6 +110,8 @@ pub fn manner(manner: Manner) -> &'static str {
         Manner::Quarrel => "Have it out",
         Manner::Teach => "Show them how",
         Manner::Learn => "Have it shown",
+        Manner::Court => "Say what they mean to you",
+        Manner::Propose => "Ask them to marry",
     }
 }
 
@@ -127,6 +132,17 @@ pub fn circle(circle: Circle) -> &'static str {
         Circle::Choir => "Choir",
         Circle::Garden => "Garden club",
         Circle::Football => "Football team",
+    }
+}
+
+/// What somebody is to another.
+pub fn kin(kin: Kin) -> &'static str {
+    match kin {
+        Kin::Partner => "their partner",
+        Kin::Spouse => "married to them",
+        Kin::Parent => "their parent",
+        Kin::Child => "their child",
+        Kin::Sibling => "their sibling",
     }
 }
 
@@ -164,6 +180,7 @@ pub fn wish(world: &World, what: Wish) -> String {
         Wish::Belong(of) => format!("to be one of the {}", circle(of).to_lowercase()),
         Wish::Regard => "to be well thought of on the street".into(),
         Wish::Room => "a fine room of their own".into(),
+        Wish::Family => "to found a family".into(),
         Wish::Show => "good things of their own making here".into(),
         Wish::Table => "good dinners with everybody".into(),
         Wish::Friend(other) => {
@@ -189,6 +206,11 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
         Wish::Belong(_) => format!("to be there, and be liked there: {has} of {of}"),
         Wish::Regard => format!("{has} of {of} neighbours to think well of them"),
         Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
+        Wish::Family => match person.partner() {
+            None => "somebody to share their life with: be fond of each other, and say so".into(),
+            Some((_, Kin::Spouse)) => "a child".into(),
+            Some(_) => "to marry: be close, and ask".into(),
+        },
         Wish::Show => format!("{has} of {PICTURES} are here, quality {GOOD} or more"),
         Wish::Audience => {
             let plays = person.skill(Skill::Music);
@@ -241,6 +263,8 @@ pub fn past(person: &Person, other: PersonId) -> String {
     let mut all = feeling.map_or(Vec::new(), |feeling| feeling.past.clone());
     all.sort_by_key(|past| -past.weight.abs());
     let all: Vec<&str> = all.iter().take(3).map(|past| deed(past.deed)).collect();
+    let kin = person.kin.get(&other).map(|&one| kin(one));
+    let all: Vec<&str> = kin.into_iter().chain(all).collect();
     if all.is_empty() {
         "nothing between them yet".into()
     } else {
@@ -337,6 +361,7 @@ pub fn line(line: Line) -> &'static str {
         Line::Joinery => "Go to a joiner's",
         Line::Concerts => "Go to the concert hall",
         Line::Nursery => "Go to a plant nursery",
+        Line::School => "Go to school",
     }
 }
 
@@ -405,13 +430,15 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
                 Manner::Quarrel => format!("have it out with {name}"),
                 Manner::Teach => format!("show {name} something"),
                 Manner::Learn => format!("learn from {name}"),
+                Manner::Court => format!("tell {name} what they mean to them"),
+                Manner::Propose => format!("ask {name} to marry"),
             }
         }
         Activity::Listen { to } => {
             let name = world.person(to).map_or("somebody", |p| &p.name);
             format!("listen to {name}")
         }
-        Activity::Work => "go to work".into(),
+        Activity::Work => "set off for the day".into(),
         Activity::Visit { to } => format!("go to {}", household(world, to)),
         Activity::GoHome => "go home".into(),
         Activity::Meet { circle: of } => format!("go to the {}", circle(of).to_lowercase()),
@@ -439,7 +466,8 @@ pub fn upper(text: &str) -> String {
 pub fn doing(world: &World, person: &Person) -> String {
     let lot = match person.at {
         Whereabouts::Work { until, .. } => {
-            return format!("At work until {}", clock(until * 6 / 60 % (24 * 60)));
+            let there = if person.is_child() { "school" } else { "work" };
+            return format!("At {there} until {}", clock(until / MINUTE % (24 * 60)));
         }
         Whereabouts::Circle {
             circle: of, until, ..
@@ -517,12 +545,14 @@ fn busy(world: &World, person: &Person, lot: LotId) -> String {
                 Manner::Chat => format!("Chatting with {name}"),
                 Manner::Teach => format!("Showing {name} something"),
                 Manner::Learn => format!("Learning from {name}"),
+                Manner::Court | Manner::Propose => format!("Asking {name} something"),
             }
         }
         Activity::Listen { to } => {
             let name = world.person(to).map_or("somebody", |p| &p.name);
             format!("Listening to {name} play")
         }
+        Activity::Work if person.is_child() => "Leaving for school".into(),
         Activity::Work => "Leaving for work".into(),
         Activity::Visit { .. } => "Setting out".into(),
         Activity::GoHome => "Taking leave".into(),
@@ -539,7 +569,7 @@ pub fn why(task: &Task) -> &'static str {
         Why::Told => "you asked",
         Why::Needs(need) => lacking(need),
         Why::Habit => "nothing presses",
-        Why::Duty => "work begins soon",
+        Why::Duty => "they are due soon",
         Why::Chore => "it has to be done",
         Why::Asked => "they are expected",
         Why::Late => "it is time to go",

@@ -126,7 +126,7 @@ impl Play {
                 let manner = Manner::Listen;
                 self.tell(id, Activity::Talk { with, manner });
             }
-            Wish::Room | Wish::Belong(_) | Wish::Regard => {}
+            Wish::Room | Wish::Family | Wish::Belong(_) | Wish::Regard => {}
         }
     }
 

@@ -280,6 +280,7 @@ fn what_is_painted_for_the_home_hangs_there_and_can_be_sold() {
 fn nobody_teaches_whom_they_do_not_like() {
     let mut it = lives();
     let (ines, marlo) = (it.ines, it.marlo);
+    it.person(ines).job = None;
     it.person(marlo).train(Skill::Painting, 60, 0);
     it.person(marlo).feelings.entry(ines).or_default().liking = 0;
     let learn = Activity::Talk {
@@ -389,6 +390,8 @@ fn what_is_eaten_is_remembered() {
 fn dinners_with_everybody_are_worth_calling_for() {
     let mut it = lives();
     let teo = it.teo;
+    let household = it.home;
+    let family: Vec<PersonId> = it.world.members(household).map(|(id, _)| id).collect();
     it.person(teo).train(Skill::Cooking, 60, 0);
     it.person(teo).wish = Some(Wished::new(Wish::Table, 0));
     let mut evenings = 0;
@@ -412,7 +415,7 @@ fn dinners_with_everybody_are_worth_calling_for() {
             });
             if let Some(meal) = pot.map(|(&id, _)| id).filter(|_| !called) {
                 called = true;
-                for id in [it.ines, it.teo, it.marlo] {
+                for &id in &family {
                     let _ = it.tell(id, Activity::Eat { meal });
                 }
             }

@@ -2,6 +2,7 @@
 
 use crate::catalogue::{Key, Need, Prop, Service, Skill};
 use crate::circle::Circle;
+use crate::family::{DEAR, Kin};
 use crate::grid::{Spot, Turn};
 use crate::home::{HouseholdId, LotId, ObjectId, ids, pairs};
 use crate::street::{Asked, Visit};
@@ -188,6 +189,10 @@ pub enum Moment {
     Harvested,
     /// A circle wants them no more.
     CastOut,
+    /// Something good came to the family: a couple, a wedding, a child, a child grown up.
+    Family,
+    /// They are no couple any more.
+    Parted,
 }
 
 impl Moment {
@@ -232,6 +237,8 @@ impl Moment {
             Self::Heard => (7, 12),
             Self::Harvested => (6, 14),
             Self::CastOut => (-14, 96),
+            Self::Family => (12, 72),
+            Self::Parted => (-14, 96),
         }
     }
 }
@@ -475,6 +482,11 @@ pub struct Person {
     pub asked: Option<Asked>,
     /// What they are part of besides their home.
     pub circles: BTreeSet<Circle>,
+    /// Their partner and their relatives, here and elsewhere: what each is to them.
+    #[serde(with = "pairs")]
+    pub kin: BTreeMap<PersonId, Kin>,
+    /// Days since they came as a child; nothing for whoever was grown up when the game began.
+    pub age: Option<u16>,
     /// How far they belong somewhere, from 0 to 100, as it was at the last full hour.
     pub belongs: i16,
 }
@@ -519,6 +531,8 @@ impl Person {
             visit: None,
             asked: None,
             circles: BTreeSet::new(),
+            kin: BTreeMap::new(),
+            age: None,
             belongs: 50,
         }
     }
@@ -613,7 +627,12 @@ impl Person {
 
     pub fn like(&mut self, other: PersonId, by: i32, known: i32) {
         let feeling = self.feelings.entry(other).or_default();
-        feeling.liking = (i32::from(feeling.liking) + by).clamp(-100, 100) as i16;
+        let least = if self.kin.get(&other) == Some(&Kin::Child) {
+            DEAR
+        } else {
+            -100
+        };
+        feeling.liking = (i32::from(feeling.liking) + by).clamp(least, 100) as i16;
         feeling.known = (i32::from(feeling.known) + known).clamp(0, 100) as i16;
     }
 

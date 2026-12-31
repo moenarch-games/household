@@ -5,6 +5,7 @@
 
 use household_sim::catalogue::Skill;
 use household_sim::circle::{Circle, Rule};
+use household_sim::family::Kin;
 use household_sim::grid::Along::{X, Y};
 use household_sim::grid::{Along, Cell, Turn};
 use household_sim::home::{HouseholdId, Lot};
@@ -221,7 +222,7 @@ const PLANS: [Plan; 3] = [
     },
 ];
 
-/// Who lives in each, and how the first two get on.
+/// Who lives in each, and how they get on.
 fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
     let shoes = ("feet.shoes", [92, 62, 44]);
     let somebody = |name: &str, body: &str, skin, wears: [(&str, [u8; 3]); 3], traits: &[Trait]| {
@@ -261,7 +262,7 @@ fn people(file: &str, household: HouseholdId) -> (Vec<Person>, i32) {
             emil.train(Skill::Learning, 20, 0);
             emil.train(Skill::Gardening, 32, 0);
             emil.circles.extend([Circle::Street, Circle::Garden]);
-            (vec![nora, emil], 45)
+            (vec![nora, emil], 60)
         }
         "workshop" => {
             let mut juna = somebody(
@@ -363,6 +364,9 @@ fn build(plan: &Plan) -> String {
                 person.like(b, liking, 60);
             }
         }
+    }
+    if plan.file == "narrow" {
+        world.relate(ids[0], ids[1], Kin::Spouse);
     }
     println!(
         "{}: {:?}, {} a week",

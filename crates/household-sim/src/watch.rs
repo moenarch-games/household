@@ -304,6 +304,11 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Withered { .. }
         | Event::BrokeRule { .. }
         | Event::CastOut { .. }
+        | Event::Paired { .. }
+        | Event::Married { .. }
+        | Event::Parted { .. }
+        | Event::ChildCame { .. }
+        | Event::GrewUp(_)
         | Event::Taken { .. } => {}
     }
 }

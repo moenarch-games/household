@@ -8,6 +8,7 @@ use crate::ui::{self, CAP_HEIGHT, Item};
 use crate::words;
 use household_sim::catalogue::{Key, Need, Skill};
 use household_sim::circle::Rule;
+use household_sim::family::CHILDHOOD;
 use household_sim::home::{HouseholdId, LotId, ObjectId};
 use household_sim::pass::Terms;
 use household_sim::person::{LOW, Person, PersonId};
@@ -211,6 +212,17 @@ fn standing(percent: i32) -> Vec4 {
     } else {
         straw().lerp(moss(), share * 2.0 - 1.0)
     }
+}
+
+/// The others somebody's life is about: those of the household, and relatives elsewhere.
+fn around<'a>(
+    shown: &'a Shown,
+    id: PersonId,
+    person: &'a Person,
+) -> impl Iterator<Item = PersonId> + 'a {
+    let here = shown.people.iter().filter(move |other| **other != id);
+    let there = person.kin.keys().filter(|kin| !shown.people.contains(kin));
+    here.chain(there).copied()
 }
 
 /// The skills somebody has any of.
@@ -534,7 +546,7 @@ impl Hud {
         let trouble = words::trouble(sim, person);
         let base = if trouble.is_some() { 101.0 } else { 83.0 };
         let rest = if open {
-            self.unfolded(shown, person)
+            self.unfolded(shown, id, person)
         } else {
             0.0
         };
@@ -608,10 +620,11 @@ impl Hud {
     }
 
     /// How much more an unfolded slip takes.
-    fn unfolded(&self, shown: &Shown, person: &Person) -> f32 {
-        let others = shown.people.len().saturating_sub(1) as f32;
+    fn unfolded(&self, shown: &Shown, id: PersonId, person: &Person) -> f32 {
+        let others = around(shown, id, person).count() as f32;
         if shown.life {
-            let work = if person.job.is_some() { 63.0 } else { 0.0 };
+            let works = person.job.as_ref().is_some_and(|job| !job.is_school());
+            let work = if works { 63.0 } else { 0.0 };
             return TABS
                 + 21.0
                 + 24.0
@@ -748,13 +761,20 @@ impl Hud {
         let needs = format!("Needs {}", words::wish_needs(sim, id, person));
         line(self, &needs, y, room, ink(0.8));
         y += 21.0;
-        let title = person.job.as_ref().map_or("No work", |job| job.title());
-        line(self, title, y + 2.0, room - 66.0, ink(1.0));
+        let left = CHILDHOOD.saturating_sub(person.age.unwrap_or(CHILDHOOD));
+        let title = match &person.job {
+            Some(job) if job.is_school() => format!("{}, grown up in {left} days", job.title()),
+            job => job.as_ref().map_or("No work", |job| job.title()).into(),
+        };
+        let wide = if person.is_child() { room } else { room - 66.0 };
+        line(self, &title, y + 2.0, wide, ink(1.0));
         let size = Vec2::new(60.0, 20.0);
         let place = Vec2::new(at.x + room - 60.0, y);
-        self.button("Work…", place, size, false, Press::Work(id));
+        if !person.is_child() {
+            self.button("Work…", place, size, false, Press::Work(id));
+        }
         y += 24.0;
-        if let Some(job) = &person.job {
+        if let Some(job) = person.job.as_ref().filter(|job| !job.is_school()) {
             line(self, "Standing", y, 70.0, ink(0.8));
             self.bar(
                 Vec2::new(at.x + 72.0, y + 4.0),
@@ -789,9 +809,9 @@ impl Hud {
             ink(0.15),
         );
         y += 6.0;
-        let home = sim.standing_at_home(id, person.household);
+        let home = sim.standing_with_family(id, person);
         let words = home.map_or("Lives alone".into(), |standing| {
-            format!("At home: {}", words::standing(standing))
+            format!("Family: {}", words::standing(standing))
         });
         line(self, &words, y + 2.0, room - 72.0, ink(1.0));
         let place = Vec2::new(at.x + room - 66.0, y);
@@ -830,7 +850,7 @@ impl Hud {
             );
             y += 17.0;
         }
-        for &other in shown.people.iter().filter(|other| **other != id) {
+        for other in around(shown, id, person) {
             let name = sim.person(other).map_or("", |p| &p.name);
             let words = format!(
                 "{} {name}",
@@ -903,6 +923,10 @@ impl Hud {
             }
             None if sim.fare(shown.home) != home.fare => {
                 "With so little in the purse there is only plain food".into()
+            }
+            None if home.coming.is_some() => {
+                let days = home.coming.map_or(0, |coming| coming.days);
+                format!("A child comes in {days} days, and will need a bed")
             }
             None => "The more stands in the house, the higher the bills".into(),
         };
@@ -1154,7 +1178,9 @@ impl Hud {
                     };
                     let thinks = me.map(|(_, me)| words::relation(sim, me, other));
                     let thinks = thinks.unwrap_or_default();
-                    format!("{thinks} {}{where_to}", person.name)
+                    let kin = me.and_then(|(_, me)| me.kin.get(&other));
+                    let kin = kin.map_or(String::new(), |kin| format!(", {},", words::kin(*kin)));
+                    format!("{thinks} {}{kin}{where_to}", person.name)
                 })
                 .collect();
             let who = who.join(", ");

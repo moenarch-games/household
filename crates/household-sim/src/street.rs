@@ -233,7 +233,7 @@ impl World {
         person.queue.truncate(1);
     }
 
-    fn on_the_way(&self, person: &mut Person, to: LotId, minutes: u64) {
+    pub(crate) fn on_the_way(&self, person: &mut Person, to: LotId, minutes: u64) {
         let Some(gate) = self.lot(to).map(|lot| lot.gate.middle()) else {
             return;
         };

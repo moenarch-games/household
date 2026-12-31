@@ -5,6 +5,7 @@
 use crate::catalogue::{Kind, Movement, Need, Offer};
 use crate::circle::Rule;
 use crate::errand::Next;
+use crate::family::TIES;
 use crate::grid::{Cell, Spot, length, unit};
 use crate::home::{At, LotId, ObjectId, Thing, ThingId, ThingKind};
 use crate::person::{
@@ -332,7 +333,12 @@ impl World {
                 feeling.fade();
                 feeling.history()
             });
-            let rests = 8 * person.alike(their) + past;
+            let ties = if person.kin.contains_key(&other) {
+                TIES
+            } else {
+                0
+            };
+            let rests = 8 * person.alike(their) + past + ties;
             let liking = person.liking(other);
             let by = match liking - rests {
                 50.. => -2,
@@ -342,6 +348,7 @@ impl World {
             };
             person.like(other, by, 0);
         }
+        self.night_of_family(id, person);
         // Whom one lives with colours every day.
         let now = self.state.step;
         let home = person.household;
@@ -430,9 +437,12 @@ impl World {
             }
         }
         if let Some(amount) = person.job.as_ref().map(Job::wage) {
-            self.earn(person.household, amount, false);
-            person.feel(Moment::Paid, None, self.state.step);
-            self.tell(Event::Paid { person: id, amount });
+            // School pays nothing.
+            if amount > 0 {
+                self.earn(person.household, amount, false);
+                person.feel(Moment::Paid, None, self.state.step);
+                self.tell(Event::Paid { person: id, amount });
+            }
             self.learn_at_work(id, person);
             self.count_day(id, person);
         }

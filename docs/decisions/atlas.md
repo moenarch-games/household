@@ -45,6 +45,8 @@ What people need and live for (owner, 2026-12-31, in one conversation):
 - **D11.i12** Family (answers part of Q14): partners and relatives, and children who grow up. "I think we
   should go with B for now, C can come later", C being whole generations with ageing and death.
 - **D12.i12** "lets start already and not make the mechanics too complicated"
+- **D13.i13** The first home is a real family (the owner chose "A" from two proposals): Ines and Teo are a
+  couple with a child, and Marlo is the grown-up younger brother who lives with them.
 
 That is all the owner has said about this game. What follows from it is written as questions.
 
@@ -213,7 +215,20 @@ correction.
 - **Q32.i12** What do belonging and conformity look like in play? *Interim* (after D7.i12 to D10.i12): how
   somebody stands is what the others think of them, with no score of its own. Four circles meet once a
   week out of sight, and expect one to come; the more orderly their members, the less they forgive. A
-  home can have three rules. The household stands for the family until there are families. Whoever
-  feels their place slipping tries harder to do what is expected. *Recommendation:* families next
-  (D11.i12), then a meeting that is seen, such as the choir singing in somebody's living room, before
+  home can have three rules. The family counts first, relatives in other homes included. Whoever
+  feels their place slipping tries harder to do what is expected. *Recommendation:*
+  a meeting that is seen next, such as the choir singing in somebody's living room, before
   any more circles or rules.
+- **Q33.i13** How does a family come about, and how does a child grow up? *Interim* (after D11.i12 to
+  D13.i13): two grown-up people who are fond of each other become a couple when one of them says so, and
+  marry when they are close; whoever is asked moves in, or else the one who asks. A couple who come to
+  dislike each other part, and share the home until somebody marries elsewhere. A married couple can
+  have a child, born or adopted, who comes after three days, old enough for school: the first years are
+  passed over. Four weeks later they are grown up, with one trait of a parent's and one that the rules of
+  the home have left. Children go to school, cannot cook or earn, and are drawn as smaller grown-ups with
+  a larger head. A parent never turns from their child. *Recommendation:* bodies and clothes of their own
+  for children next, then the first years, and relatives elsewhere who expect to be visited.
+- **Q34.i13** Who may become a couple? *Interim:* grown-up people who are not related and have nobody.
+  Whoever was a child in this game finds somebody only among those who were children at the same time and
+  in another home, never among those who were grown up then. Nobody of a home that is played becomes a
+  couple, marries or has a child unless the player says so. *Recommendation:* keep it.

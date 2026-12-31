@@ -230,11 +230,12 @@ fn where_dinner_is_a_rule_the_family_comes() {
 fn who_has_nobody_thrives_on_nothing() {
     let mut it = street();
     let (ines, teo, marlo) = (it.ines, it.teo, it.marlo);
+    let mika = named(&it.world, "Mika");
     it.person(marlo).circles.clear();
     it.world.step();
     let mut well = Vec::new();
     for liking in [50, -90] {
-        for id in [ines, teo] {
+        for id in [ines, teo, mika] {
             let now = it.world.state.people[&id].liking(marlo);
             it.person(id).like(marlo, liking - now, 0);
         }

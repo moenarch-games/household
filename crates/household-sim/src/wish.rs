@@ -4,6 +4,7 @@
 
 use crate::catalogue::Skill;
 use crate::circle::Circle;
+use crate::family::Kin;
 use crate::home::{HouseholdId, ObjectId};
 use crate::music::PLEASES;
 use crate::person::{DAY, HOUR, Moment, Person, PersonId, Trait};
@@ -28,6 +29,8 @@ pub enum Wish {
     Guests,
     /// To have good things of theirs in other homes.
     Hung,
+    /// To found a family: somebody to share their life with, and a child.
+    Family,
     /// To play well for somebody who sits down to listen.
     Audience,
 }
@@ -115,6 +118,15 @@ impl World {
                 own.map_or((0, 10), |charm| (5 + charm.min(CHARM) * 5 / CHARM, 10))
             }
             Wish::Show => (self.shown(id, person).min(PICTURES), PICTURES),
+            Wish::Family => {
+                let has = match person.partner() {
+                    _ if person.has_child() => 3,
+                    Some((_, Kin::Spouse)) => 2,
+                    Some(_) => 1,
+                    None => 0,
+                };
+                (has, 3)
+            }
             Wish::Table => (i32::from(wished.count), i32::from(DINNERS)),
             Wish::Guests => (i32::from(wished.count), i32::from(EVENINGS)),
             Wish::Audience => {
@@ -195,7 +207,7 @@ impl World {
             Wish::Table | Wish::Guests => skill == Skill::Cooking && person.skill(skill) < 60,
             // A choir thinks better of who can sing.
             Wish::Belong(circle) => circle.teaches() == Some(skill),
-            Wish::Room | Wish::Friend(_) | Wish::Regard => false,
+            Wish::Room | Wish::Friend(_) | Wish::Regard | Wish::Family => false,
         });
         let work = person.job.as_ref().is_some_and(|job| {
             job.line.skill() == Some(skill) && person.skill(skill) < job.line.asks(job.grade) + 5
@@ -322,6 +334,25 @@ impl World {
                 let weight = is(Trait::Creative, 3) + person.skill(craft) / 20;
                 all.push((Wish::Hung, weight));
             }
+        }
+        if !person.is_child() && !person.has_child() {
+            let one = (id, person);
+            let mut all_others = self.state.people.iter();
+            let has_hope = person.partner().is_some()
+                || all_others.any(|(&with, other)| self.could_pair(one, (with, other)));
+            if has_hope {
+                all.push((Wish::Family, 4 + is(Trait::Sociable, 1)));
+            }
+        }
+        // A child does not wish for what they could not get.
+        if person.is_child() {
+            let theirs = |wish: &Wish| {
+                matches!(
+                    wish,
+                    Wish::Belong(_) | Wish::Friend(_) | Wish::Table | Wish::Room
+                )
+            };
+            all.retain(|(wish, _)| theirs(wish));
         }
         // Nobody wants the same twice running.
         let before = person

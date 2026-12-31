@@ -314,6 +314,7 @@ impl World {
     /// what is not practised is forgotten.
     pub(crate) fn hour_of_life(&mut self, id: PersonId, person: &mut Person) {
         person.belongs = self.belonging(id, person);
+        self.count_relatives(person);
         self.look_at_wish(id, person);
         if self.state.step / HOUR % 24 != 4 {
             return;
@@ -352,6 +353,7 @@ impl World {
             person.like(other, by, 0);
         }
         self.night_of_family(id, person);
+        self.miss_relatives(id, person);
         // Whom one lives with colours every day.
         let now = self.state.step;
         let home = person.household;

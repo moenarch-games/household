@@ -496,6 +496,10 @@ impl World {
             {
                 value = value * 3 / 2 + 300;
             }
+            // Relatives from elsewhere are not only sat beside.
+            if self.longs_for(person, with) {
+                value += 600;
+            }
             // One has those one lives with every day.
             if other.household != person.household {
                 value = value * 3 / 2;

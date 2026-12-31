@@ -881,7 +881,7 @@ impl Hud {
                 4.0,
                 standing((share * 100.0) as i32),
             );
-            let over = words::past(person, other);
+            let over = words::past(person, other, words::tie(sim, person, other));
             self.fitted(
                 &format!("{name}: {over}"),
                 Vec2::new(at.x + 8.0, y + 26.0),
@@ -1233,8 +1233,8 @@ impl Hud {
                     };
                     let thinks = me.map(|(_, me)| words::relation(sim, me, other));
                     let thinks = thinks.unwrap_or_default();
-                    let kin = me.and_then(|(_, me)| me.kin.get(&other));
-                    let kin = kin.map_or(String::new(), |kin| format!(", {},", words::kin(*kin)));
+                    let kin = me.and_then(|(_, me)| words::tie(sim, me, other));
+                    let kin = kin.map_or(String::new(), |kin| format!(", {kin},"));
                     format!("{thinks} {}{kin}{where_to}", person.name)
                 })
                 .collect();
@@ -1247,7 +1247,7 @@ impl Hud {
                 let known = |other: &PersonId| me.feelings.get(other).map_or(0, |f| f.known);
                 let other = all.max_by_key(known).filter(|other| known(other) > 0)?;
                 let name = sim.person(other).map_or("", |p| &p.name);
-                Some(format!("{name}: {}", words::past(me, other)))
+                Some(format!("{name}: {}", words::past(me, other, None)))
             });
             let owes = sim.owes(shown.home, *id);
             let owed = match owes {

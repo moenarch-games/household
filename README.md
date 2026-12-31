@@ -76,6 +76,10 @@ no way of living that suits everybody).
   towards the dinner. The game says what an evening will cost and what each guest may bring before
   you ask, and what it did cost and bring once they have gone. Having the same people in every night
   brings little, so it matters who lives next door and who of yours is at home.
+- **Relatives want to be seen.** Whoever lives elsewhere wants some time for their family once a week: a good
+  talk, dinner at one table, a game. To be in the same house is not enough. After more than a week they miss
+  each other and think less of each other; to have time again after a while does both good. They look for a
+  way themselves, and among relatives nobody counts who owes whom.
 - **Households owe each other.** Whoever only ever visits is let in less and less until they ask
   somebody back. Guests may sit, eat, read, watch, talk and learn; beds, kitchen and shower stay the
   hosts'.

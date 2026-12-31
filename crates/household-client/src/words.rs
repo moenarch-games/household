@@ -108,6 +108,8 @@ fn moment(what: Moment) -> &'static str {
         Moment::WellSpent => "knows what they work for",
         Moment::KeptHome => "keeps a home for those they love",
         Moment::Parted => "is alone again",
+        Moment::Missing => "misses somebody of the family",
+        Moment::SeenAgain => "had time for family again",
     }
 }
 
@@ -268,17 +270,28 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::MetInCircle => "is always there",
         Deed::StayedAway => "stays away",
         Deed::BrokeRule => "does not keep to the rules",
+        Deed::KeptInTouch => "keeps in touch",
+        Deed::NoTime => "never has time for them",
     }
 }
 
-/// What somebody remembers another for, what weighs most first.
-pub fn past(person: &Person, other: PersonId) -> String {
+/// What a relative is to somebody, and for how long they have had no time for each other.
+pub fn tie(world: &World, person: &Person, other: PersonId) -> Option<String> {
+    let kin = kin(*person.kin.get(&other)?);
+    Some(match world.apart(person, other) {
+        Some(1) => format!("{kin}, in touch yesterday"),
+        Some(days @ 2..) => format!("{kin}, {days} days without a word"),
+        _ => kin.into(),
+    })
+}
+
+/// What somebody remembers another for, what weighs most first, after what the other is to them.
+pub fn past(person: &Person, other: PersonId, tie: Option<String>) -> String {
     let feeling = person.feelings.get(&other);
     let mut all = feeling.map_or(Vec::new(), |feeling| feeling.past.clone());
     all.sort_by_key(|past| -past.weight.abs());
-    let all: Vec<&str> = all.iter().take(3).map(|past| deed(past.deed)).collect();
-    let kin = person.kin.get(&other).map(|&one| kin(one));
-    let all: Vec<&str> = kin.into_iter().chain(all).collect();
+    let all = all.iter().take(3).map(|past| deed(past.deed).to_owned());
+    let all: Vec<String> = tie.into_iter().chain(all).collect();
     if all.is_empty() {
         "nothing between them yet".into()
     } else {

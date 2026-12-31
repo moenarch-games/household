@@ -994,7 +994,7 @@ impl World {
     /// What two keep of a talk that has come to its end, however it did. If they stopped because
     /// they had said enough, they leave each other alone for a while.
     fn settle_talk(&mut self, (id, person): (PersonId, &mut Person), with: PersonId, enough: bool) {
-        let step = self.state.step;
+        let (step, day) = (self.state.step, self.day());
         let Some(tally) = person.queue.first().map(|task| task.tally.0) else {
             return;
         };
@@ -1010,6 +1010,9 @@ impl World {
             for (p, q) in [(&mut *person, with), (&mut *other, id)] {
                 p.feel(what, Some(q), step);
                 p.remember(q, 0, deed);
+                if tally > 0 {
+                    p.had_time_for(q, day, step);
+                }
             }
             if person.household != other.household {
                 for visit in [&mut person.visit, &mut other.visit].into_iter().flatten() {
@@ -1055,7 +1058,10 @@ impl World {
         if done == 2 * ROUND && !over {
             learner.remember(a, 3, Deed::Taught);
             teacher.like(b, 1, 3);
-            let quiet = self.state.step + 3 * HOUR;
+            let (day, now) = (self.day(), self.state.step);
+            learner.had_time_for(a, day, now);
+            teacher.had_time_for(b, day, now);
+            let quiet = now + 3 * HOUR;
             teacher.shun(Shun::Person(b), quiet);
             learner.shun(Shun::Person(a), quiet);
         }

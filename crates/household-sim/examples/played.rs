@@ -257,7 +257,7 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Came {
             })
             .collect();
         (came.money, came.worth) = (home.money - home.owed, lot.worth());
-        came.mood = mood / (7 * 24 * 3);
+        came.mood = mood / (7 * 24 * ids.len() as i32);
         came.met = world.state.people.values().map(|p| p.met.len()).sum();
         came.line += &format!(
             "{plan:?} seed {seed} week {week}: money {}, mood {}, bills {}, wages {}, taken {taken}{}\n",

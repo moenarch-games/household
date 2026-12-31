@@ -229,7 +229,7 @@ impl World {
     }
 
     /// Children a household waits for.
-    fn waits_for(&self, household: HouseholdId) -> usize {
+    pub(crate) fn waits_for(&self, household: HouseholdId) -> usize {
         let home = self.state.households.get(&household);
         usize::from(home.is_some_and(|home| home.coming.is_some()))
     }
@@ -441,8 +441,10 @@ impl World {
             })
             .filter(|(_, p)| {
                 let home = &self.state.households[&p.household];
-                let children = self.members(p.household).filter(|(_, p)| p.is_child());
-                home.owed == 0 && home.money >= 200 && children.count() < 2
+                let children = p.kin.values().filter(|kin| **kin == Kin::Child);
+                // Enough for a bed after the next bills.
+                let spare = home.money - self.weekly_bills(p.household);
+                home.owed == 0 && spare >= 400 && children.count() < 2
             })
             .map(|(&id, p)| {
                 let wishes = |p: &Person| p.wish.is_some_and(|wished| wished.what == Wish::Family);

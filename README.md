@@ -90,7 +90,7 @@ no furniture of your own.
 | | |
 | --- | --- |
 | ![In the evening](docs/pictures/evening.jpg) In the evening | ![What Ines needs and what comes next](docs/pictures/queue.jpg) What somebody needs, and what they have been told |
-| ![Teo's life and work](docs/pictures/life.jpg) What Teo wants, how work goes, and what could change | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
+| ![Teo's life and work](docs/pictures/life.jpg) Teo at the table with Marlo and Mika: what he wants, how work goes, and who he is close to | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
 | ![The street](docs/pictures/street.jpg) Who lives next door, and what Marlo makes of them | ![The workshop](docs/pictures/next-door.jpg) A neighbour's home |
 | ![Teo plays and somebody listens](docs/pictures/music.jpg) Teo plays, and somebody sits down to listen | ![The vegetable bed](docs/pictures/garden.jpg) The vegetable bed before the house |
 | ![Drawing a wall](docs/pictures/build.jpg) Drawing a wall | ![A picture of one's own](docs/pictures/picture.jpg) A picture of one's own |

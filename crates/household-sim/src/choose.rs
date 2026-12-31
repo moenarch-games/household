@@ -509,6 +509,22 @@ impl World {
             } else {
                 manner
             };
+            // Whoever wishes for a family says so, but nobody who is played: that is the player's.
+            let hopes = |p: &Person| p.wish.is_some_and(|wished| wished.what == Wish::Family);
+            let (one, two) = ((id, person), (with, other));
+            let free = !self.is_played(person.household) && !self.is_played(other.household);
+            // Not on the day they have become a couple.
+            let news = person.felt.iter().any(|felt| felt.what == Moment::Family);
+            let manner = if free && !news && self.may_marry(one, two).is_ok() {
+                Manner::Propose
+            } else if free && (hopes(person) || hopes(other)) && self.may_court(one, two).is_ok() {
+                Manner::Court
+            } else {
+                manner
+            };
+            if matches!(manner, Manner::Propose | Manner::Court) {
+                value = value * 3 / 2 + 300;
+            }
             ideas.push(Idea {
                 what: Activity::Talk { with, manner },
                 why: Why::Needs(Need::Company),

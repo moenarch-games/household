@@ -543,8 +543,14 @@ impl Hud {
     ) -> f32 {
         let sim = shown.sim;
         let wide = 286.0_f32.min(size.x * 0.46);
+        // In a large household the others fold up to make room for the one who is looked at.
+        let folded = !open && shown.selected.is_some() && shown.people.len() > 3;
         let trouble = words::trouble(sim, person);
-        let base = if trouble.is_some() { 101.0 } else { 83.0 };
+        let base = match trouble {
+            _ if folded => 50.0,
+            Some(_) => 101.0,
+            None => 83.0,
+        };
         let rest = if open {
             self.unfolded(shown, id, person)
         } else {
@@ -574,6 +580,13 @@ impl Hud {
         self.text(feels, pen + Vec2::new(room - long, 21.0), 13.0, ink(0.6));
         let doing = words::doing(sim, person);
         self.fitted(&doing, pen + Vec2::new(0.0, 40.0), 15.0, room, ink(1.0));
+        if folded {
+            if trouble.is_some() {
+                let at = at + Vec2::new(18.0 + ui::advance(&person.name, 18.0) + 8.0, 13.0);
+                self.rect(at, Vec2::splat(6.0), 3.0, clay());
+            }
+            return tall;
+        }
         let reason = person.queue.first().map_or("", words::why);
         let next = person.queue.get(1).zip(person.lot());
         let next = next.map(|(task, lot)| format!("then {}", words::plan(sim, lot, &task.what)));

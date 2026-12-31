@@ -49,6 +49,7 @@ What people need and live for (owner, 2026-12-31, in one conversation):
   couple with a child, and Marlo is the grown-up younger brother who lives with them.
 - **D14.i15** What work is for: money is to matter more, and "the breadwinner should get good feeling when
   his money is spent on things he values. Because it reinforces his purpose".
+- **D15.i19** Relatives who live elsewhere expect to be visited (the owner chose "A" from three proposals).
 
 That is all the owner has said about this game. What follows from it is written as questions.
 
@@ -229,7 +230,7 @@ correction.
   passed over. Four weeks later they are grown up, with one trait of a parent's and one that the rules of
   the home have left. Children go to school, cannot cook or earn, and are drawn as smaller grown-ups with
   a larger head. A parent never turns from their child. *Recommendation:* bodies and clothes of their own
-  for children next, then the first years, and relatives elsewhere who expect to be visited.
+  for children next, then the first years.
 - **Q34.i13** Who may become a couple? *Interim:* grown-up people who are not related and have nobody.
   Whoever was a child in this game finds somebody only among those who were children at the same time and
   in another home, never among those who were grown up then. Nobody of a home that is played becomes a
@@ -277,3 +278,10 @@ correction.
   It may come when the last wall stands, when the bed is moved in, or after the first night there. Paint in
   a room that is nobody's own gladdens nobody, and what is torn down and built up again is no news.
   Neighbours build no rooms for each other yet. *Recommendation:* keep it.
+- **Q37.i19** What do relatives who live apart expect? *Interim* (after D15.i19): some time for each other
+  once a week, in either home. A good talk counts, dinner at one table, a game or a lesson; being in the
+  same house does not, for the street's people are at each other's homes every other day anyway, and neither
+  does a circle's meeting. From the fourth day they look for a way themselves, and to have time again does
+  both good. On the seventh the game says so. After that they miss each other, and think a little less of
+  each other every night, up to a limit. It holds for both, whosever fault it is, and only while they do
+  not dislike each other. Among relatives nobody counts who owes whom. *Recommendation:* keep it.

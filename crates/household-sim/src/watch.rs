@@ -312,6 +312,7 @@ fn note(world: &World, sums: &mut BTreeMap<PersonId, Sums>, report: &mut Report,
         | Event::Parted { .. }
         | Event::ChildCame { .. }
         | Event::GrewUp(_)
+        | Event::OutOfTouch { .. }
         | Event::Taken { .. } => {}
     }
 }

@@ -27,7 +27,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -673,6 +673,7 @@ impl Home {
             (person.shuns, person.felt, person.thought) = (Vec::new(), Vec::new(), 0);
             person.feelings.retain(|id, _| here.contains(id));
             person.kin.retain(|id, _| here.contains(id));
+            person.in_touch.clear();
             person.wish = person
                 .wish
                 .filter(|w| !matches!(w.what, Wish::Friend(other) if !here.contains(&other)));

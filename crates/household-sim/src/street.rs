@@ -82,6 +82,8 @@ const LATEST: u64 = 17 * 60;
 pub const GUESTS: usize = 4;
 /// What a household can owe another before it is ashamed to come again, or is not let in.
 pub const ENOUGH: i32 = 8;
+/// How much each day without a relative speaks for going to see them.
+const LONGING: i32 = 200;
 /// The most a household remembers of what another did for it.
 const MOST: i16 = 24;
 /// What a guest's helping costs more than one's own, times over: there is something to drink too.
@@ -211,7 +213,12 @@ impl World {
         if liking < -20 {
             return Err(Closed::Disliked);
         }
-        if self.owes(guest.household, host) >= ENOUGH && liking < CLOSE {
+        // Whoever comes to the door, somebody at home may have waited for them.
+        let waited = |world: &Self| {
+            let mut all = world.in_and_up(host);
+            all.any(|(_, who)| world.longs_for(who, id))
+        };
+        if self.owes(guest.household, host) >= ENOUGH && liking < CLOSE && !waited(self) {
             return Err(Closed::TooOften);
         }
         if self.guests(home).count() >= GUESTS {
@@ -525,6 +532,8 @@ impl World {
                 if person.household != eater.household {
                     person.remember(id, by, Deed::AteTogether);
                     eater.remember(other, by, Deed::AteTogether);
+                    person.had_time_for(id, u64::from(day), now);
+                    eater.had_time_for(other, u64::from(day), now);
                 }
             }
         }
@@ -619,7 +628,12 @@ impl World {
         let here = joy(lot);
         let mut all = Vec::new();
         for &host in self.state.households.keys().filter(|&&host| host != own) {
-            if person.shuns(Shun::Home(host), now) || self.owes(own, host) >= ENOUGH {
+            // Among relatives nobody counts who did more for whom.
+            let longs = |other| self.longs_for(person, other);
+            let owes = self.owes(own, host) >= ENOUGH;
+            if person.shuns(Shun::Home(host), now)
+                || owes && !self.in_and_up(host).any(|(other, _)| longs(other))
+            {
                 continue;
             }
             let Some(there) = self.home_of(host) else {
@@ -650,6 +664,10 @@ impl World {
                     .is_some_and(|wished| wished.what == Wish::Friend(other))
                 {
                     value = value * 3 / 2 + 900;
+                }
+                if longs(other) {
+                    value +=
+                        LONGING * self.apart(person, other).map_or(0, |days| days.min(8)) as i32;
                 }
                 let shows = (self.lesson(them, person))
                     .is_some_and(|skill| self.strives_for(person, skill));
@@ -709,10 +727,12 @@ impl World {
         }
         let liking = guest.liking(by);
         let owes = self.owes(theirs, ours);
-        if owes >= ENOUGH && liking < CLOSE {
+        let longs = self.longs_for(guest, by);
+        if owes >= ENOUGH && liking < CLOSE && !longs {
             return Err(Refusal::TooOften);
         }
         let is = |one: Trait, by: i32| if guest.is(one) { by } else { 0 };
+        let owes = if longs { 0 } else { owes };
         let score = liking - 2 * owes + is(Trait::Sociable, 10) - is(Trait::Reserved, 12);
         (score >= -5).then_some(()).ok_or(Refusal::Unwilling)
     }
@@ -783,10 +803,13 @@ impl World {
                     Wish::Friend(other) => others.contains(&other),
                     _ => false,
                 });
-                odds += 35 * i32::from(wishes) + 10 * i32::from(person.is(Trait::Sociable))
+                let longs = others.iter().any(|&other| self.longs_for(person, other));
+                odds += 35 * i32::from(wishes)
+                    + 25 * i32::from(longs)
+                    + 10 * i32::from(person.is(Trait::Sociable))
                     - 5 * i32::from(person.is(Trait::Reserved));
                 let lonely = 100 - person.needs.of(Need::Company);
-                let keen = lonely + 100 * i32::from(wishes);
+                let keen = lonely + 100 * i32::from(wishes) + 80 * i32::from(longs);
                 if person.lot().is_some() && asks.is_none_or(|(best, _)| keen > best) {
                     asks = Some((keen, id));
                 }
@@ -804,7 +827,8 @@ impl World {
             for &other in &others {
                 let person = &self.state.people[&by];
                 let wished = person.wish.is_some_and(|w| w.what == Wish::Friend(other));
-                let liking = person.liking(other);
+                let longs = self.longs_for(person, other);
+                let liking = person.liking(other) + 40 * i32::from(longs);
                 let luck = self.state.chance.between(0, 25);
                 let score = liking + 6 * owes(self, other) + 60 * i32::from(wished) + luck;
                 if score > -10 {

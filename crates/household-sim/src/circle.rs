@@ -376,7 +376,7 @@ impl World {
         let mut minded = false;
         for other in self.state.people.values_mut() {
             if other.household == household && other.lot() == Some(home) {
-                other.mind_rule(id);
+                other.mind(id, -2, Deed::BrokeRule);
                 minded = true;
             }
         }
@@ -421,7 +421,7 @@ impl World {
                     other.queue.insert(0, task);
                 } else {
                     self.break_rule(id, &other, home, Rule::Dinner);
-                    person.mind_rule(id);
+                    person.mind(id, -2, Deed::BrokeRule);
                 }
             }
             self.state.people.insert(id, other);

@@ -417,6 +417,11 @@ pub enum Event {
     },
     /// A child is grown up.
     GrewUp(PersonId),
+    /// Somebody has had no time for a relative who lives elsewhere for a week, and will miss them now.
+    OutOfTouch {
+        by: PersonId,
+        other: PersonId,
+    },
     /// A piece was taken for what the household owes.
     Taken {
         household: HouseholdId,

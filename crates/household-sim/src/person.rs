@@ -209,6 +209,10 @@ pub enum Moment {
     Family,
     /// They are no couple any more.
     Parted,
+    /// They have had no time for a relative who lives elsewhere for more than a week.
+    Missing,
+    /// They have had time for one again after a while.
+    SeenAgain,
 }
 
 impl Moment {
@@ -264,6 +268,8 @@ impl Moment {
             Self::KeptHome => (4, 54),
             Self::Family => (12, 72),
             Self::Parted => (-14, 96),
+            Self::Missing => (-5, 25),
+            Self::SeenAgain => (6, 26),
         }
     }
 }
@@ -398,6 +404,9 @@ pub enum Deed {
     StayedAway,
     /// Did not keep to a rule of the home.
     BrokeRule,
+    /// Is a relative who lives elsewhere, and had time for them again after a while, or had none.
+    KeptInTouch,
+    NoTime,
 }
 
 impl Deed {
@@ -419,6 +428,7 @@ impl Deed {
                 | Self::PlayedWell
                 | Self::PlayedTogether
                 | Self::MetInCircle
+                | Self::KeptInTouch
         )
     }
 }
@@ -521,6 +531,9 @@ pub struct Person {
     /// Their partner and their relatives, here and elsewhere: what each is to them.
     #[serde(with = "pairs")]
     pub kin: BTreeMap<PersonId, Kin>,
+    /// The last day (by number) they had time for each of their relatives who live elsewhere.
+    #[serde(with = "pairs")]
+    pub in_touch: BTreeMap<PersonId, u32>,
     /// Days since they came as a child; nothing for whoever was grown up when the game began.
     pub age: Option<u16>,
     /// How far they belong somewhere, from 0 to 100, as it was at the last full hour.
@@ -569,6 +582,7 @@ impl Person {
             asked: None,
             circles: BTreeSet::new(),
             kin: BTreeMap::new(),
+            in_touch: BTreeMap::new(),
             age: None,
             belongs: 50,
         }
@@ -641,16 +655,16 @@ impl Person {
         self.liking(other) >= HELPS
     }
 
-    /// Holds it against somebody that they do not keep to a rule. What is fully held against them
-    /// already does not get worse by the next time.
-    pub(crate) fn mind_rule(&mut self, other: PersonId) {
+    /// Holds something against somebody that goes on and on. What is fully held against them already
+    /// does not get worse by the next time.
+    pub(crate) fn mind(&mut self, other: PersonId, by: i32, deed: Deed) {
         let past = self.feelings.get(&other).map_or(&[][..], |f| &f.past);
         let held = past
             .iter()
-            .find(|past| past.deed == Deed::BrokeRule)
+            .find(|past| past.deed == deed)
             .map_or(0, |past| past.weight);
         if held > -WEIGHS.0 {
-            self.remember(other, -2, Deed::BrokeRule);
+            self.remember(other, by, deed);
         }
     }
 

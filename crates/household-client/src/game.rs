@@ -505,6 +505,22 @@ impl Game {
                 let words = format!("{} is grown up", self.call(id));
                 return self.tell_of_family([id, id], words, false);
             }
+            Event::OutOfTouch { by, other } => {
+                let words = format!(
+                    "{} has had no time for {} for a week",
+                    self.call(by),
+                    self.call(other)
+                );
+                let ours = |id| {
+                    self.sim
+                        .person(id)
+                        .is_some_and(|p| p.household == self.household())
+                };
+                if ours(by) {
+                    self.note(words, true);
+                }
+                return;
+            }
             Event::Accident(person) => {
                 let Some(name) = name(person) else { return };
                 (

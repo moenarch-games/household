@@ -226,11 +226,14 @@ impl World {
 
     /// Two have done something together that is meant for more than one.
     pub(crate) fn part_as_players(&mut self, id: PersonId, person: &mut Person, with: PersonId) {
+        let (day, now) = (self.day(), self.state.step);
         person.like(with, 0, 3);
         person.remember(with, 1, Deed::PlayedTogether);
+        person.had_time_for(with, day, now);
         if let Some(other) = self.state.people.get_mut(&with) {
             other.like(id, 0, 3);
             other.remember(id, 1, Deed::PlayedTogether);
+            other.had_time_for(id, day, now);
         }
     }
 }

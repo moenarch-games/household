@@ -1,3 +1,5 @@
 # Built by kit/build.ts, named by their contents.
 /assets/household-kit/** -text -diff linguist-generated
 /kit/bodies/** -text -diff linguist-vendored
+# Built by kits/*.ts, named by their contents.
+/assets/kits/** -text -diff linguist-generated

@@ -87,17 +87,24 @@ impl World {
                 .is_some_and(|object| object.made.is_some()),
             _ => false,
         };
-        let purse = self
-            .state
-            .households
-            .get_mut(&household)
-            .ok_or(Refusal::Unknown)?;
-        if price > 0 && price > purse.money {
+        let purse = self.state.households.get(&household);
+        if price > 0 && price > purse.ok_or(Refusal::Unknown)?.money {
             return Err(Refusal::TooDear);
         }
-        purse.money -= price;
+        // Whom it does good shows in the home as it was without it.
+        let bought = match what {
+            Build::Buy { kind, cell, .. } => self.catalogue().kind_of(kind).map(|it| {
+                let good = self.good_for(household, it, Some(cell.tile()));
+                (kind.clone(), good)
+            }),
+            _ => None,
+        };
+        let parts = self.spend(household, price);
         self.state.lots.insert(id, lot);
         self.survey_again(id);
+        if let Some((kind, good)) = bought {
+            self.provided(&parts, &good, &kind);
+        }
         self.forget_pictures(id);
         let about = match what {
             Build::Move { object, .. } | Build::Sell { object } => Some(*object),

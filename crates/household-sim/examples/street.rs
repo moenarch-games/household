@@ -8,7 +8,7 @@
 //! game brings along. Judge a change on seeds, and on strangers, that it was not tried on.
 
 use household_sim::build::Build;
-use household_sim::catalogue::{Need, Skill};
+use household_sim::catalogue::{Key, Need, Skill};
 use household_sim::grid::{Cell, Turn};
 use household_sim::home::{HouseholdId, LotId, ObjectId, ThingKind};
 use household_sim::pass::Terms;
@@ -254,7 +254,7 @@ impl Play {
             let mut queue = self.world.state.people[other].queue.iter();
             queue.any(|t| matches!(t.what, Activity::Cook { .. }))
         };
-        let lot = self.world.lot(self.lot).expect("a home");
+        let lot = self.world.lot(self.lot).expect("a home").clone();
         let stands = lot.things.values().any(|thing| {
             matches!(thing.kind, ThingKind::Meal { portions: 3.., since, .. }
                 if self.world.state.step < since + 3 * HOUR)
@@ -276,55 +276,77 @@ impl Play {
         let spare = home.money - home.owed - self.world.weekly_bills(self.home);
         let fare = if spare > 600 { Fare::Fine } else { Fare::Good };
         self.say(&Command::Fare(fare));
-        if spare < 800 {
+        let catalogue = self.world.catalogue().clone();
+        // What does one of them good, once the money for it has been earned.
+        let gladdens = catalogue.kinds.values().filter(|kind| {
+            let bought = !kind.is_opening() && !kind.made && !kind.picture;
+            let glad = || {
+                let pretty = kind.charm > 0 && self.world.has_dull_room(self.home);
+                pretty || !self.world.would_gladden(self.home, kind, None).is_empty()
+            };
+            bought && spare >= kind.price + 200 && glad()
+        });
+        let mut dear: Vec<_> = gladdens.map(|kind| (kind.price, &kind.key)).collect();
+        dear.sort();
+        if dear.iter().any(|(_, kind)| self.buys(kind)) || spare < 800 {
             return;
         }
-        let catalogue = self.world.catalogue().clone();
-        let lot = self.world.lot(self.lot).expect("a home");
+        let lot = self.world.lot(self.lot).expect("a home").clone();
         let has = |kind: &str| {
             let all = lot.objects.values();
             all.filter(|o| o.kind.as_str() == kind).count()
         };
-        let plan = self.world.plan(self.lot);
-        // The plainest room first.
-        let mut rooms: Vec<_> = plan.rooms.iter().filter(|room| !room.outdoors).collect();
-        rooms.sort_by_key(|room| (room.charm, std::cmp::Reverse(room.tiles.len())));
-        let before = self.world.troubles(self.lot).len();
-        for kind in [
+        let next = [
             "plant",
             "rug",
             "armchair",
             "television",
             "bookshelf",
             "lamp.floor",
-        ] {
+        ];
+        for kind in next {
             let most = if kind == "plant" || kind == "rug" {
                 6
             } else {
                 2
             };
-            if has(kind) >= most || catalogue.kind_of(&kind.into()).is_none() {
-                continue;
+            if has(kind) < most && self.buys(&kind.into()) {
+                return;
             }
-            for room in &rooms {
-                for tile in &room.tiles {
-                    for turn in Turn::ALL {
-                        let what = Build::Buy {
-                            kind: kind.into(),
-                            cell: Cell::new(tile.x * 2, tile.y * 2),
-                            turn,
-                            picture: None,
-                        };
-                        let fine = self.world.preview(self.home, self.lot, &what);
-                        if fine.is_ok_and(|(_, troubles)| troubles.len() <= before) {
-                            let lot = self.lot;
-                            self.say(&Command::Build { lot, what });
-                            return;
-                        }
+        }
+    }
+
+    /// Buys a piece and puts it where it does no harm, in the plainest room first; a thing to grow
+    /// something in goes outside.
+    fn buys(&mut self, key: &Key) -> bool {
+        let catalogue = self.world.catalogue().clone();
+        let Some(kind) = catalogue.kind_of(key) else {
+            return false;
+        };
+        let plan = self.world.plan(self.lot);
+        let outside = kind.grows.is_some();
+        let rooms = plan.rooms.iter().filter(|room| room.outdoors == outside);
+        let mut rooms: Vec<_> = rooms.collect();
+        rooms.sort_by_key(|room| (room.charm, std::cmp::Reverse(room.tiles.len())));
+        let before = self.world.troubles(self.lot).len();
+        for room in &rooms {
+            for tile in &room.tiles {
+                for turn in Turn::ALL {
+                    let what = Build::Buy {
+                        kind: key.clone(),
+                        cell: Cell::new(tile.x * 2, tile.y * 2),
+                        turn,
+                        picture: None,
+                    };
+                    let fine = self.world.preview(self.home, self.lot, &what);
+                    if fine.is_ok_and(|(_, troubles)| troubles.len() <= before) {
+                        let lot = self.lot;
+                        return self.say(&Command::Build { lot, what });
                     }
                 }
             }
         }
+        false
     }
 
     fn is_tired(&self, id: PersonId, skill: Skill) -> bool {
@@ -763,6 +785,9 @@ fn play(run: Run) -> Result {
                     },
                     Event::Offered { .. } => "offered to the player",
                     Event::BroughtBack { .. } => "brought back",
+                    Event::Provided { by, .. } if it.ids.contains(&by) => {
+                        "glad of what they earned"
+                    }
                     Event::Furnished { household, kind } => {
                         let home = &it.world.state.households[&household].name;
                         text += &format!("    {home} bought {kind:?} on day {}\n", it.world.day());

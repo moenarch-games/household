@@ -24,6 +24,7 @@ pub mod pass;
 pub mod person;
 pub mod picture;
 pub mod plan;
+pub mod provide;
 pub mod purse;
 pub mod save;
 pub mod starter;

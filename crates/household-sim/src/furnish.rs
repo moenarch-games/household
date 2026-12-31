@@ -6,7 +6,7 @@ use crate::catalogue::{Key, Kind, Need, Service};
 use crate::generate::find_place;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, LotId};
-use crate::person::DAY;
+use crate::person::{DAY, PLEASANT};
 use crate::survey::Trouble;
 use crate::world::{Event, World};
 
@@ -14,6 +14,8 @@ use crate::world::{Event, World};
 const KEEPS_BACK: i32 = 60;
 /// It saves for something that costs so much more than it has.
 const SAVES_FOR: i32 = 400;
+/// How much it wants what does one of its people good.
+const DEAR: i32 = 45;
 
 impl World {
     pub(crate) fn furnish_by_themselves(&mut self) {
@@ -51,6 +53,11 @@ impl World {
         let mut wants: Vec<(i32, i32, Key)> = kinds
             .filter_map(|kind| {
                 let use_of = self.use_of(household, lot, kind);
+                // What does one of them good comes before what is only pretty.
+                let place = self.room_for(lot, kind);
+                let good = place.map(|at| self.good_for(household, kind, Some(at)));
+                let dear = good.is_some_and(|good| !good.is_empty());
+                let use_of = use_of.max(if dear { DEAR } else { 0 });
                 (use_of > 0).then(|| (use_of, -kind.price, kind.key.clone()))
             })
             .collect();
@@ -130,7 +137,7 @@ impl World {
         });
         let plan = self.plan(lot);
         let rooms = plan.rooms.iter().filter(|room| !room.outdoors);
-        let dull = rooms.map(|room| room.charm).max().unwrap_or(0) < 7;
+        let dull = rooms.map(|room| room.charm).max().unwrap_or(0) < PLEASANT;
         let joy = kind.offers.is_empty()
             || (kind.offers.iter()).any(|o| {
                 o.gives

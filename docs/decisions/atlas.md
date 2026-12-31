@@ -47,6 +47,8 @@ What people need and live for (owner, 2026-12-31, in one conversation):
 - **D12.i12** "lets start already and not make the mechanics too complicated"
 - **D13.i13** The first home is a real family (the owner chose "A" from two proposals): Ines and Teo are a
   couple with a child, and Marlo is the grown-up younger brother who lives with them.
+- **D14.i15** What work is for: money is to matter more, and "the breadwinner should get good feeling when
+  his money is spent on things he values. Because it reinforces his purpose".
 
 That is all the owner has said about this game. What follows from it is written as questions.
 
@@ -260,3 +262,12 @@ correction.
   rules were not tuned on; none may be first or last everywhere, and one that mixes habits should do
   better than each of them. *Recommendation:* keep it as the yardstick for changes, and never show it
   to the player: which good matters is theirs to say.
+- **Q35.i15** What does somebody value who earns? *Interim* (after D14.i15 and D8.i12): what does good to
+  family at home first, then to a friend there, then to themselves. A piece does somebody good if it is
+  a better bed or seat than they have or a stove they lack, if they need it for their wish or their work,
+  if it makes a dull room pleasant, or if they are a child and it is something new to play with. The purse
+  knows whose wages lie in it and spends them before savings. Every $40 of somebody's own that goes into
+  such a piece is felt for a day, up to a week; paying the bills for somebody dear counts for less.
+  Meanwhile work goes better and does not bore them, and whoever the piece is for remembers it of them.
+  Walls, paint and dinners do not count yet. *Recommendation:* keep it, and let a room built for
+  somebody count next.

@@ -104,6 +104,9 @@ pub struct Household {
     pub offers: Vec<Offered>,
     /// The last evening they had somebody over.
     pub held: Option<Held>,
+    /// What each of them has brought home that has not been spent yet.
+    #[serde(with = "pairs")]
+    pub brought: BTreeMap<PersonId, i32>,
 }
 
 /// Everything there is, in one piece: what is saved, hashed and sent.
@@ -465,6 +468,12 @@ pub enum Event {
     /// Something lent has come back.
     BroughtBack {
         to: HouseholdId,
+    },
+    /// Somebody's wages went into something that does good to somebody dear, or to themselves.
+    Provided {
+        by: PersonId,
+        whom: PersonId,
+        kind: Key,
     },
     /// A household nobody plays bought something.
     Furnished {

@@ -318,6 +318,20 @@ impl Game {
                 let what = words::sold(skill);
                 (format!("{name} sold {what} for ${amount}"), false, "money")
             }
+            Event::Provided { by, whom, ref kind } => {
+                let Some(earner) = name(by) else { return };
+                let kind = self.sim.catalogue().kind_of(kind);
+                let what = kind.map_or("something".into(), |kind| kind.name.to_lowercase());
+                let whom = match name(whom).filter(|_| whom != by) {
+                    Some(whom) => format!("for {whom}"),
+                    None => "they wanted".into(),
+                };
+                (
+                    format!("{earner} is glad: their work paid for the {what} {whom}"),
+                    false,
+                    "money",
+                )
+            }
             Event::Bills {
                 household,
                 amount,
@@ -1416,14 +1430,26 @@ impl Game {
         let build = self.building.as_ref().map(|(hand, _)| {
             let household = self.sim.state.households.get(&home);
             let pictures = household.into_iter().flat_map(|h| h.pictures.values());
-            let says = self.said.as_ref().map(|(_, said)| match said {
+            let says = self.said.as_ref().map(|(what, said)| match said {
                 Ok((price, troubles)) => match (troubles.first(), *price) {
                     (Some(trouble), _) => {
                         (words::home_trouble(&self.sim, self.lot, trouble), false)
                     }
                     (None, 0) => ("Costs nothing".into(), true),
                     (None, price) if price < 0 => (format!("${} back", -price), true),
-                    (None, price) => (format!("${price}"), true),
+                    (None, price) => {
+                        let glad = match what {
+                            Build::Buy { kind, cell, .. } => {
+                                let kind = self.sim.catalogue().kind_of(kind);
+                                kind.and_then(|kind| {
+                                    words::glad(&self.sim, home, kind, Some(cell.tile()))
+                                })
+                            }
+                            _ => None,
+                        };
+                        let glad = glad.map_or(String::new(), |glad| format!(". {glad}"));
+                        (format!("${price}{glad}"), true)
+                    }
                 },
                 Err(refusal) => (words::upper(&refusal.to_string()), false),
             });

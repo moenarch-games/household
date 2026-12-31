@@ -29,6 +29,8 @@ pub const PER_STEP: i32 = PERCENT / HOUR as i32;
 
 /// Below this (percent) a need troubles somebody, and below that they drop what they are doing.
 pub const LOW: i32 = 30;
+/// The charm from which on people like to be in a room.
+pub const PLEASANT: i32 = 7;
 pub const DIRE: i32 = 12;
 
 /// From this liking on, one does somebody a favour; below that one does not cook for them.
@@ -199,6 +201,10 @@ pub enum Moment {
     Harvested,
     /// A circle wants them no more.
     CastOut,
+    /// Their wages went into something that does good to somebody dear, or to themselves.
+    WellSpent,
+    /// Their wages paid the bills of a home they share with somebody dear.
+    KeptHome,
     /// Something good came to the family: a couple, a wedding, a child, a child grown up.
     Family,
     /// They are no couple any more.
@@ -252,6 +258,10 @@ impl Moment {
             Self::Heard => (7, 12),
             Self::Harvested => (6, 14),
             Self::CastOut => (-14, 96),
+            // As long as it was much: see `provide`.
+            Self::WellSpent => (9, 24),
+            // From Sunday into the first day of work, which is a Tuesday for some.
+            Self::KeptHome => (4, 54),
             Self::Family => (12, 72),
             Self::Parted => (-14, 96),
         }
@@ -375,6 +385,8 @@ pub enum Deed {
     PutInAWord,
     /// Was at the same work that day.
     WorkedTogether,
+    /// Worked for something that did them good.
+    ProvidedFor,
     /// Made music it was good to listen to.
     PlayedWell,
     /// Practised where they had to hear it.
@@ -403,6 +415,7 @@ impl Deed {
                 | Self::LentSomething
                 | Self::PutInAWord
                 | Self::WorkedTogether
+                | Self::ProvidedFor
                 | Self::PlayedWell
                 | Self::PlayedTogether
                 | Self::MetInCircle
@@ -666,6 +679,16 @@ impl Person {
             with,
             until: now + hours * HOUR,
         });
+    }
+
+    /// Something is felt for some steps more than it is already, a week at the most.
+    pub fn go_on_feeling(&mut self, what: Moment, with: Option<PersonId>, now: u64, long: u64) {
+        let had = self.felt.iter().find(|felt| felt.what == what);
+        let from = had.map_or(now, |felt| felt.until.max(now));
+        self.feel(what, with, now);
+        if let Some(felt) = self.felt.last_mut() {
+            felt.until = (from + long).min(now + 7 * DAY);
+        }
     }
 
     /// How they are, from 0 to 100: how their needs stand, the worst counting most, whether they

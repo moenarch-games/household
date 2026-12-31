@@ -111,6 +111,8 @@ pub struct Household {
     /// Whose wages have gone into building that has not given anybody a room yet.
     #[serde(with = "pairs")]
     pub built: BTreeMap<PersonId, i32>,
+    /// Whose wages are in what was cooked last, until they have been glad of it.
+    pub table: BTreeSet<PersonId>,
 }
 
 /// Everything there is, in one piece: what is saved, hashed and sent.

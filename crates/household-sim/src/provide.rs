@@ -7,12 +7,14 @@ use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId};
 use crate::person::{DAY, Deed, Moment, PLEASANT, Person, PersonId};
 use crate::survey::NEEDED;
-use crate::wish::Wish;
+use crate::wish::{GOOD, Wish};
 use crate::world::{Event, World};
 use std::collections::BTreeMap;
 
 /// How much of somebody's own wages has to be in it for them to feel it.
 pub const FELT: i32 = 25;
+/// The same for what is on the table: food is cheap, and good all the same.
+const FED: i32 = 4;
 /// How much of it they feel for a day; for more, longer.
 const A_DAY: u64 = 40;
 /// From which liking on somebody who is no relative is dear.
@@ -44,7 +46,7 @@ impl Person {
     /// Whether they know what they work for: something good has come of their money lately.
     #[must_use]
     pub fn has_purpose(&self) -> bool {
-        let good = |what| matches!(what, Moment::WellSpent | Moment::KeptHome);
+        let good = |what| matches!(what, Moment::WellSpent | Moment::KeptHome | Moment::FedWell);
         self.felt.iter().any(|felt| good(felt.what))
     }
 }
@@ -236,6 +238,65 @@ impl World {
         }
         if let Some(person) = other.and_then(|id| self.state.people.get_mut(&id)) {
             person.remember(by, 3, Deed::ProvidedFor);
+        }
+    }
+
+    /// Something was cooked at home: whose wages are in it.
+    pub(crate) fn set_table(&mut self, household: HouseholdId, parts: Vec<(PersonId, i32)>) {
+        if let Some(home) = self.state.households.get_mut(&household) {
+            home.table = (parts.into_iter())
+                .filter(|(_, part)| *part >= FED)
+                .map(|(id, _)| id)
+                .collect();
+        }
+    }
+
+    /// Somebody has eaten at home. If it was good, and somebody dear to whoever paid for it sat there
+    /// in company, that is what they earn it for. One dinner gladdens once.
+    pub(crate) fn fed_well(
+        &mut self,
+        (id, eater): (PersonId, &mut Person),
+        lot: LotId,
+        quality: i16,
+    ) {
+        let Some(home) = self.lot(lot).and_then(|lot| lot.owner) else {
+            return;
+        };
+        let paid = |world: &Self| Some(world.state.households.get(&home)?.table.clone());
+        let paid = paid(self).unwrap_or_default();
+        if quality < GOOD || paid.is_empty() {
+            return;
+        }
+        let mut table = self.at_table(eater.spot, lot);
+        if table.is_empty() {
+            return;
+        }
+        table.push(id);
+        let now = self.state.step;
+        for by in paid {
+            let earner = if by == id {
+                Some(&*eater)
+            } else {
+                self.person(by)
+            };
+            let Some(whom) = earner.and_then(|earner| {
+                let dear = table.iter().copied();
+                let dear = dear.filter(|&one| one != by && earner.holds_dear(one));
+                dear.max_by_key(|one| (earner.kin.contains_key(one), earner.liking(*one)))
+            }) else {
+                continue;
+            };
+            let earner = if by == id {
+                Some(&mut *eater)
+            } else {
+                self.state.people.get_mut(&by)
+            };
+            if let Some(earner) = earner {
+                earner.feel(Moment::FedWell, Some(whom), now);
+            }
+            if let Some(home) = self.state.households.get_mut(&home) {
+                home.table.remove(&by);
+            }
         }
     }
 

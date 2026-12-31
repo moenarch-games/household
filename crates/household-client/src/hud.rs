@@ -1014,7 +1014,7 @@ impl Hud {
             self.button(&words, place, size, home.fare == fare, Press::Fare(fare));
         }
         let line = match home.larder {
-            0 => "For a helping. They taste it, and think of the cook accordingly".into(),
+            0 => "For a helping. A good dinner together gladdens whoever earned it".into(),
             1 => "One helping of their own in the larder: cheaper, and fresher".into(),
             own => format!("{own} helpings of their own in the larder: cheaper, and fresher"),
         };

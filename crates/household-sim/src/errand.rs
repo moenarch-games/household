@@ -1159,7 +1159,8 @@ impl World {
                 let feted = self.cake_for(id, person, home);
                 let cake = !feted.is_empty();
                 self.bake_for(id, person, &feted);
-                self.buy_food(person.household, price + CAKE * i32::from(cake));
+                let paid = self.buy_food(person.household, price + CAKE * i32::from(cake));
+                self.set_table(person.household, paid);
                 let portions = own + guests;
                 let skill = person.skill(Skill::Cooking);
                 let hob = errand
@@ -1302,6 +1303,7 @@ impl World {
                 }
                 self.dine_with_guests((id, person), home, quality);
                 self.feast((id, person), home, quality);
+                self.fed_well((id, person), home, quality);
                 if self.is_everybody_eating(person, home) {
                     self.dine(person.household, person, quality);
                 }
@@ -1487,10 +1489,11 @@ impl World {
         true
     }
 
-    pub(crate) fn buy_food(&mut self, household: HouseholdId, price: i32) {
+    /// Food is paid for, or written down. Returns whose wages it was.
+    pub(crate) fn buy_food(&mut self, household: HouseholdId, price: i32) -> Vec<(PersonId, i32)> {
         let day = self.day() as u32;
         let Some(home) = self.state.households.get_mut(&household) else {
-            return;
+            return Vec::new();
         };
         let paid = price.min(home.money.max(0));
         home.weeks[0].food += price;
@@ -1499,7 +1502,7 @@ impl World {
             home.owed += price - paid;
             home.since.get_or_insert(day);
         }
-        self.spend(household, paid);
+        self.spend(household, paid)
     }
 
     /// Minutes of doing something make somebody better at it: the first steps are the quick ones,

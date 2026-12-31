@@ -277,7 +277,7 @@ correction.
   knows whose wages lie in it and spends them before savings. Every $40 of somebody's own that goes into
   such a piece is felt for a day, up to a week; paying the bills for somebody dear counts for less.
   Meanwhile work goes better and does not bore them, and whoever the piece is for remembers it of them.
-  Dinners do not count yet. *Recommendation:* keep it.
+  Dinners count since D19.i26: Q40.i26. *Recommendation:* keep it.
 - **Q36.i17** When is a room built for somebody? *Interim* (after Q35.i15, which the owner agreed to
   follow up): what goes into walls, doors, windows, paint and floors is remembered as the wages of whoever
   earned it. When somebody then has a room of their own, closed, with a door, and slept in by nobody but
@@ -313,3 +313,8 @@ correction.
   Nobody there eats from three on until there is the cake, and it is not begun before everybody is home, or six.
   Relatives elsewhere keep a birthday's evening free, may drop in from five on, and stay for the cake.
   *Recommendation:* keep it, and leave out presents from a shop: what one makes says more.
+- **Q40.i26** When does a dinner count for whoever earned it? *Interim* (after D19.i26, like Q35.i15): when
+  their wages paid for some of it, it is a good one, and somebody they hold dear sits down to it in company,
+  whether they are there themselves or not. One pot gladdens once. It is felt into the next day of work, which
+  goes better for it, but it is half as much as a bed or a room, and those who eat remember the cook for it and
+  not the earner. Poor food, eating alone and a bite from the fridge do nothing. *Recommendation:* keep it.

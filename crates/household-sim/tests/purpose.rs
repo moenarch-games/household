@@ -1,11 +1,12 @@
 //! What somebody works for: whose wages go into something good, and what that does to them.
 
 use household_sim::build::Build;
-use household_sim::catalogue::{Key, Skill};
+use household_sim::catalogue::{Key, Need, Skill};
 use household_sim::family::CHILDHOOD;
 use household_sim::grid::{Along, Cell, Edge, Turn};
-use household_sim::home::{HouseholdId, LotId, Object};
-use household_sim::person::{DAY, Deed, HOUR, Moment, Person, PersonId};
+use household_sim::home::{At, HouseholdId, LotId, Object, Thing, ThingId, ThingKind};
+use household_sim::person::{DAY, Deed, HOUR, Moment, Person, PersonId, Whereabouts};
+use household_sim::task::Activity;
 use household_sim::wish::{Wish, Wished};
 use household_sim::work::Mark;
 use household_sim::{Catalogue, Command, Event, PlayerId, World, starter};
@@ -78,6 +79,91 @@ impl Home {
         let felt = &self.world.state.people[&id].felt;
         felt.iter().find(|f| f.what == what).map(|f| f.with)
     }
+}
+
+/// Some sit down to a meal that is on the kitchen table, for an hour.
+fn dinner(it: &mut Home, quality: i16, who: &[PersonId]) {
+    let table = (it.world.state.lots[&it.lot].objects.iter())
+        .find(|(_, object)| object.kind.as_str() == "table")
+        .map(|(&id, _)| id)
+        .unwrap();
+    let meal = ThingId(it.world.state.next + 1000);
+    let since = it.world.state.step;
+    let kind = ThingKind::Meal {
+        portions: 4,
+        quality,
+        since,
+        by: None,
+        cake: false,
+    };
+    let at = At::Slot {
+        object: table,
+        slot: 0,
+    };
+    let here = Cell::new(18, 14).middle();
+    let lot = it.world.state.lots.get_mut(&it.lot).unwrap();
+    lot.things.clear();
+    lot.things.insert(meal, Thing { kind, at });
+    let home = it.lot;
+    for &id in who {
+        let person = it.person(id);
+        person.needs = Default::default();
+        person.needs.set(Need::Food, 40);
+        (person.at, person.spot) = (Whereabouts::Lot(home), here);
+        person.queue.clear();
+        person.job = None;
+        let what = Activity::Eat { meal };
+        let order = Command::Order { person: id, what };
+        it.world.apply(ME, &order).unwrap();
+    }
+    for _ in 0..HOUR {
+        it.world.step();
+    }
+}
+
+#[test]
+fn a_good_dinner_among_family_gladdens_whoever_earned_it() {
+    let mut it = home();
+    let [ines, teo, mika] = ["Ines", "Teo", "Mika"].map(|name| it.named(name));
+    let paid_by = |it: &mut Home, who: PersonId| {
+        let home = it.world.state.households.get_mut(&it.home).unwrap();
+        home.table = [who].into();
+    };
+    // Poor food does nothing, and neither does a child who eats alone.
+    for (quality, who) in [(40, &[ines, mika][..]), (90, &[mika])] {
+        paid_by(&mut it, teo);
+        dinner(&mut it, quality, who);
+        assert_eq!(it.feels(teo, Moment::FedWell), None);
+    }
+    // A good one does, though he does not sit there himself.
+    dinner(&mut it, 80, &[ines, mika]);
+    let whom = it.feels(teo, Moment::FedWell).expect("he is glad");
+    assert!([ines, mika].map(Some).contains(&whom));
+    assert!(it.world.state.people[&teo].has_purpose());
+    // Whoever paid nothing is not, and one pot gladdens once.
+    assert_eq!(it.feels(ines, Moment::FedWell), None);
+    assert!(it.world.state.households[&it.home].table.is_empty());
+}
+
+#[test]
+fn whoever_cooks_uses_what_was_earned() {
+    let mut it = home();
+    let (ines, teo) = (it.named("Ines"), it.named("Teo"));
+    it.purse(500, &[(teo, 300)]);
+    let person = it.person(ines);
+    person.queue.clear();
+    person.job = None;
+    let what = Activity::Cook { hob: None };
+    let order = Command::Order { person: ines, what };
+    it.world.apply(ME, &order).unwrap();
+    for _ in 0..3 * HOUR {
+        it.world.step();
+        if !it.world.state.households[&it.home].table.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(it.world.state.households[&it.home].table, [teo].into());
+    assert!(it.brought(teo) < 300);
 }
 
 #[test]

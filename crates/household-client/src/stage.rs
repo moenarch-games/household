@@ -955,8 +955,9 @@ fn pose(view: &View, id: PersonId, person: &Person) -> Pose {
         posture: Posture::Stand,
         height: 0.0,
         prop: person.hands.map(prop),
-        size: person.age.map_or(1.0, |age| {
-            0.64 + 0.36 * f32::from(age.min(CHILDHOOD)) / f32::from(CHILDHOOD)
+        // A child has a body of its own, and grows a little in it.
+        size: person.age.filter(|_| person.is_child()).map_or(1.0, |age| {
+            0.94 + 0.16 * f32::from(age.min(CHILDHOOD)) / f32::from(CHILDHOOD)
         }),
     };
     let talked_to = person

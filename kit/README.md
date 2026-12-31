@@ -5,7 +5,7 @@ A house, what stands in it, its garden and the people who live there. Only this 
 | | |
 | --- | --- |
 | `recipes/household_kit.py` | house, furniture, garden, pastimes and what grows: original procedural work |
-| `recipes/household_people.py` | a woman and a man with clothes, hair and movements, made from the bodies |
+| `recipes/household_people.py` | a woman, a man and a child with clothes, hair and movements, made from the bodies |
 | `bodies/` | [Quaternius' Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), CC0, as downloaded |
 | `../assets/household-kit.shapes.json` | which cells a piece takes and how it is used; the game's rules read it, and the pieces are modelled to it |
 
@@ -36,8 +36,8 @@ Keys are `household-kit.kit.<piece>`. Metres, +Y up, right-handed; a piece's fac
 | `<furniture>.idle`, `.used`, `.sown`, `.young`, `.ripe` | shown on the piece of that name only now and then: while nobody has it, while somebody is at it, as something grows |
 | `prop.*` | held at the joint `hold` or put down |
 | `garden.*` | lawn (4 m), tufts and flowers, hedge, fence, tree, street, street lamp |
-| `person.woman.*`, `person.man.*` | skin, face, hair, tops, trousers, shoes; `.clips` holds the movements |
+| `person.woman.*`, `person.man.*`, `person.child.*` | skin, face, hair, tops, trousers, shoes; `.clips` holds the movements |
 
 **Colours** are per vertex, with occlusion baked in; two small tiling textures give wood its grain and cloth its weave. The game multiplies floors, walls, clothes, hair and skin, which are near white, by the player's colour. The material `picture` takes a player's own picture, `glow` and `screen` shine while the lamp or the screen is on.
 
-**People:** every piece of a figure is skinned to one skeleton, and its movements are made to the furniture: hands at a worktop 0.92 m high, keys at 0.74 m, a seat 0.45 m high, a bed or a bath at height 0. The game raises the body by the difference. The clothes are everyday ones, and the pieces under them are plain skin without detail; the game never shows a person without a top, trousers and shoes.
+**People:** every piece of a figure is skinned to one skeleton, and its movements are made to the furniture: hands at a worktop 0.92 m high, keys at 0.74 m, a seat 0.45 m high, a bed or a bath at height 0. The game raises the body by the difference. The child is 1.27 m tall, reaches up to the same furniture, and on a chair its feet hang. The clothes are everyday ones, and the pieces under them are plain skin without detail; the game never shows a person without a top, trousers and shoes.

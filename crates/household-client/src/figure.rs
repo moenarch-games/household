@@ -25,7 +25,7 @@ pub struct Pose {
     /// The height of the seat or the bed.
     pub height: f32,
     pub prop: Option<&'static str>,
-    /// How large they are, a grown-up being 1.
+    /// How large they are beside their model.
     pub size: f32,
 }
 
@@ -227,10 +227,6 @@ impl Figure {
         } else {
             lift / self.shown.size
         };
-        // A child is a smaller body with a larger head.
-        if let Some(head) = skeleton.joint("Head").filter(|_| self.shown.size < 1.0) {
-            self.pose[head].scale *= 1.0 + (1.0 - self.shown.size) * 0.75;
-        }
         if let Some(root) = self.pose.first_mut() {
             root.translation.y += lift;
         }

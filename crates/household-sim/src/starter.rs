@@ -165,6 +165,7 @@ fn people(household: HouseholdId) -> Vec<Person> {
             [188, 140, 110],
             ("hair.curls", [62, 40, 32]),
             [92, 148, 172],
+            ("top.raglan", "legs.shorts"),
         ),
         vec![Trait::Restless],
     );

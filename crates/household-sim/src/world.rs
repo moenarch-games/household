@@ -5,6 +5,7 @@
 use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Skill};
 use crate::chance::{Chance, hash};
+use crate::circle::{Circle, Rule};
 use crate::evening::Held;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
@@ -18,7 +19,7 @@ use crate::task::{Activity, Manner, Setback, Step, Task, Why};
 use crate::wish::Wish;
 use crate::work::{Hours, Line};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -77,6 +78,8 @@ pub struct Household {
     /// The day they began to owe.
     pub since: Option<u32>,
     pub fare: Fare,
+    /// What is expected of everybody who lives here.
+    pub rules: BTreeSet<Rule>,
     /// Helpings of what they have grown themselves.
     pub larder: i32,
     /// How much the street would pay for one more thing made here, in percent.
@@ -184,6 +187,20 @@ pub enum Command {
     },
     /// Takes something lent back.
     CallBack(ObjectId),
+    /// Whether something is expected of everybody in the household.
+    Rule {
+        rule: Rule,
+        holds: bool,
+    },
+    /// Somebody becomes part of a circle, or is so no longer.
+    Join {
+        person: PersonId,
+        circle: Circle,
+    },
+    Leave {
+        person: PersonId,
+        circle: Circle,
+    },
     /// Takes what another household offers, or does not.
     Answer {
         object: ObjectId,
@@ -236,6 +253,8 @@ pub enum Refusal {
     NoRoom,
     /// A guest does not do that.
     OnlyHosts,
+    /// The others of a circle do not want them.
+    NotWelcome,
 }
 
 impl fmt::Display for Refusal {
@@ -264,6 +283,7 @@ impl fmt::Display for Refusal {
             Self::NotWanted => "they do not like it well enough",
             Self::NoRoom => "there is no room left for it",
             Self::OnlyHosts => "a guest does not do that",
+            Self::NotWelcome => "the others there do not want them",
         })
     }
 }
@@ -346,6 +366,16 @@ pub enum Event {
     Withered {
         household: HouseholdId,
         kind: Key,
+    },
+    /// Somebody did not keep to a rule of their home, and others there minded.
+    BrokeRule {
+        person: PersonId,
+        rule: Rule,
+    },
+    /// A circle wants somebody no more.
+    CastOut {
+        person: PersonId,
+        circle: Circle,
     },
     /// A piece was taken for what the household owes.
     Taken {
@@ -686,6 +716,24 @@ impl World {
                 home.ok_or(Refusal::Unknown)?.fare = *fare;
                 Ok(())
             }
+            Command::Rule { rule, holds } => {
+                let home = self.state.households.get_mut(&household);
+                let rules = &mut home.ok_or(Refusal::Unknown)?.rules;
+                if *holds {
+                    rules.insert(*rule);
+                } else {
+                    rules.remove(rule);
+                }
+                Ok(())
+            }
+            Command::Join { person, circle } => {
+                self.may_direct(player, *person)?;
+                self.join_circle(*person, *circle)
+            }
+            Command::Leave { person, circle } => {
+                self.may_direct(player, *person)?;
+                self.leave_circle(*person, *circle)
+            }
             Command::Ask { by, guest } => {
                 self.may_direct(player, *by)?;
                 self.ask_in(*by, *guest)
@@ -724,7 +772,8 @@ impl World {
         let task = person.task(what, Why::Told, Some(player), step);
         // Their own ideas give way, unless they are off to work.
         let own = |task: &Task| {
-            task.by.is_none() && !matches!(task.why, Why::Duty | Why::Asked | Why::Late)
+            task.by.is_none()
+                && !matches!(task.why, Why::Duty | Why::Asked | Why::Late | Why::Expected)
         };
         let before = person.queue.len();
         let first = person.queue.first().is_some_and(own);
@@ -799,7 +848,8 @@ impl World {
             Activity::GoHome => {
                 person.visit.ok_or(Refusal::NotPossible)?;
             }
-            Activity::Work | Activity::Drop | Activity::Linger => {
+            // They go by themselves when it is time.
+            Activity::Work | Activity::Meet { .. } | Activity::Drop | Activity::Linger => {
                 return Err(Refusal::NotPossible);
             }
         }
@@ -932,6 +982,7 @@ impl World {
         }
         if self.state.step.is_multiple_of(30 * MINUTE) {
             self.spoil();
+            self.close_meetings();
         }
         let people: Vec<PersonId> = self.state.people.keys().copied().collect();
         for id in people {

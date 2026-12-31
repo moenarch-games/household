@@ -1,20 +1,21 @@
-//! What somebody wants for themselves. It takes weeks, asks for time, money, room or the others,
-//! and what one of them wants stands in the way of what another does.
+//! What somebody wants for themselves: a place among others, and to be recognized there. Work and
+//! skill are ways to it and never the wish itself. It takes weeks, asks for time, money, room or
+//! the others, and what one of them wants stands in the way of what another does.
 
 use crate::catalogue::Skill;
+use crate::circle::Circle;
 use crate::home::{HouseholdId, ObjectId};
 use crate::music::PLEASES;
 use crate::person::{DAY, HOUR, Moment, Person, PersonId, Trait};
-use crate::work::{ENTRY, GRADES, Line};
 use crate::world::{Event, World};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Wish {
-    /// To be good at something.
-    Skill(Skill, u8),
-    /// To get to a step in a line of work.
-    Post(Line, u8),
+    /// To be one of them.
+    Belong(Circle),
+    /// To be well thought of outside their own home.
+    Regard,
     /// A room of their own to sleep in, and a pleasant one.
     Room,
     /// To have good things around them that they made themselves: pictures, stools, shelves.
@@ -57,6 +58,11 @@ pub const PICTURES: i32 = 5;
 pub const EVENINGS: u8 = 4;
 pub const ABROAD: i32 = 3;
 pub const CONCERTS: u8 = 6;
+/// The standing of somebody who is one of a circle, and with how many neighbours, and how, one is
+/// well thought of.
+pub const ONE_OF_THEM: i32 = 35;
+pub const NEIGHBOURS: i32 = 4;
+pub const WELL: i32 = 35;
 /// How good a dinner or something made has to be.
 pub const GOOD: i16 = 60;
 /// How charming a room of one's own is to be.
@@ -84,28 +90,25 @@ impl Wished {
 }
 
 impl World {
-    /// How far somebody's wish has come and how far it has to: in points of a skill, pictures,
-    /// dinners and the like.
+    /// How far somebody's wish has come and how far it has to: in standing, pictures, dinners and
+    /// the like.
     #[must_use]
     pub fn progress(&self, id: PersonId, person: &Person, wished: &Wished) -> (i32, i32) {
         match wished.what {
-            Wish::Skill(skill, to) => (person.skill(skill), i32::from(to)),
-            Wish::Post(line, grade) => {
-                let job = person.job.as_ref().filter(|job| job.line == line);
-                let Some(job) = job else {
-                    // On the way there one learns the trade.
-                    let skill = line.skill().map_or(0, |skill| person.skill(skill));
-                    return (
-                        skill.min(crate::work::ENTRY) / 2,
-                        10 + 100 * i32::from(grade),
-                    );
-                };
-                let there = if job.grade >= grade {
-                    100 * i32::from(grade)
-                } else {
-                    100 * i32::from(job.grade) + i32::from(job.standing) * 99 / 100
-                };
-                (10 + there, 10 + 100 * i32::from(grade))
+            Wish::Belong(circle) => {
+                let member = person.circles.contains(&circle);
+                let standing = self.standing(id, circle).filter(|_| member);
+                (
+                    standing.unwrap_or(0).clamp(0, ONE_OF_THEM) + i32::from(member),
+                    ONE_OF_THEM + 1,
+                )
+            }
+            Wish::Regard => {
+                let all = self.state.people.values();
+                let well = all.filter(|other| {
+                    other.household != person.household && other.liking(id) >= WELL
+                });
+                ((well.count() as i32).min(NEIGHBOURS), NEIGHBOURS)
             }
             Wish::Room => {
                 let own = self.own_room(id, person);
@@ -187,12 +190,12 @@ impl World {
     #[must_use]
     pub fn strives_for(&self, person: &Person, skill: Skill) -> bool {
         let wish = person.wish.is_some_and(|wished| match wished.what {
-            Wish::Skill(s, _) => s == skill,
-            Wish::Post(line, _) => line.skill() == Some(skill),
             Wish::Show | Wish::Hung => skill == self.craft(person),
             Wish::Audience => skill == Skill::Music,
             Wish::Table | Wish::Guests => skill == Skill::Cooking && person.skill(skill) < 60,
-            Wish::Room | Wish::Friend(_) => false,
+            // A choir thinks better of who can sing.
+            Wish::Belong(circle) => circle.teaches() == Some(skill),
+            Wish::Room | Wish::Friend(_) | Wish::Regard => false,
         });
         let work = person.job.as_ref().is_some_and(|job| {
             job.line.skill() == Some(skill) && person.skill(skill) < job.line.asks(job.grade) + 5
@@ -258,45 +261,13 @@ impl World {
     fn next_wish(&mut self, id: PersonId, person: &Person) -> Option<Wish> {
         let mut all: Vec<(Wish, i32)> = Vec::new();
         let is = |one: Trait, weight: i32| if person.is(one) { weight } else { 0 };
-        for skill in Skill::ALL {
-            // What needs a thing of its own is wished for where there is one, or by who is made for it.
-            let means = i32::from(self.has_means(person, skill));
-            let weight = match skill {
-                Skill::Cooking => 1 + is(Trait::Gourmand, 4),
-                Skill::Painting => 1 + is(Trait::Creative, 5),
-                Skill::Learning => 1 + is(Trait::Bookish, 5),
-                Skill::Music => means * 2 + is(Trait::Sociable, 1) + is(Trait::Creative, 1),
-                Skill::Woodwork => means * 2 + is(Trait::Restless, 3),
-                Skill::Gardening => means + is(Trait::EarlyRiser, 1),
-            };
-            let to = (person.skill(skill) + 35).min(90);
-            if person.skill(skill) < 70 {
-                all.push((Wish::Skill(skill, to as u8), weight));
-            }
-        }
-        if let Some(job) = &person.job
-            && usize::from(job.grade) + 1 < GRADES
-        {
-            let weight = 3 + is(Trait::Restless, 2) + is(Trait::EarlyRiser, 1);
-            all.push((Wish::Post(job.line, job.grade + 1), weight));
-        }
-        for (line, one) in [
-            (Line::Kitchen, Trait::Gourmand),
-            (Line::Signs, Trait::Creative),
-            (Line::Archive, Trait::Bookish),
-        ] {
-            if person.job.as_ref().is_none_or(|job| job.line != line) {
-                all.push((Wish::Post(line, 1), is(one, 3)));
-            }
-        }
-        for (line, skill) in [
-            (Line::Joinery, Skill::Woodwork),
-            (Line::Concerts, Skill::Music),
-            (Line::Nursery, Skill::Gardening),
-        ] {
-            // Nobody dreams of a trade they have not tried.
-            if person.skill(skill) >= ENTRY && person.job.as_ref().is_none_or(|j| j.line != line) {
-                all.push((Wish::Post(line, 1), person.skill(skill) / 15));
+        for circle in Circle::ALL {
+            // Of where they are already, or of where they would fit in.
+            let member = person.circles.contains(&circle);
+            let standing = self.standing(id, circle).unwrap_or(0);
+            if standing < ONE_OF_THEM && (member || circle.suits(person)) {
+                let weight = if member { 3 } else { 1 };
+                all.push((Wish::Belong(circle), weight + is(Trait::Sociable, 2)));
             }
         }
         let others: Vec<PersonId> = (self.members(person.household))
@@ -331,6 +302,12 @@ impl World {
             .filter(|(_, other)| other.household != person.household)
             .map(|(&other, _)| (other, person.liking(other)))
             .collect();
+        if near.len() >= NEIGHBOURS as usize {
+            all.push((
+                Wish::Regard,
+                3 + is(Trait::Tidy, 2) + is(Trait::Creative, 1),
+            ));
+        }
         if !near.is_empty() {
             let weight = 2 + is(Trait::Gourmand, 2) + is(Trait::Sociable, 3);
             all.push((Wish::Guests, (weight - is(Trait::Reserved, 2)).max(0)));

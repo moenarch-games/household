@@ -428,6 +428,20 @@ impl Game {
                     "ui.refused",
                 )
             }
+            Event::BrokeRule { person, rule } => {
+                let Some(name) = name(person) else { return };
+                let words = words::broke(rule);
+                (format!("{name} {words}, and the others mind"), true, "")
+            }
+            Event::CastOut { person, circle } => {
+                let Some(name) = name(person) else { return };
+                let circle = words::circle(circle).to_lowercase();
+                (
+                    format!("They do not want {name} at the {circle} any more"),
+                    true,
+                    "ui.refused",
+                )
+            }
             Event::MissedWork(person) => {
                 let Some(name) = name(person) else { return };
                 (format!("{name} missed work"), true, "ui.refused")
@@ -1021,6 +1035,16 @@ impl Game {
             Press::Life(life) => self.life = life,
             Press::Fare(fare) => {
                 self.command(Command::Fare(fare));
+            }
+            Press::Rule(rule, holds) => {
+                self.command(Command::Rule { rule, holds });
+            }
+            Press::Circles(id) => {
+                let all = choices::circles(&self.sim, id);
+                let name = self.sim.person(id).map_or("", |person| &person.name);
+                let title = format!("{name}'s circles");
+                let at = self.pointer.unwrap_or(self.frame / 2.0);
+                self.open(at, title, all);
             }
             Press::Work(id) => {
                 let all = choices::work(&self.sim, id);

@@ -2,6 +2,7 @@
 //! troubles them. Always on the screen, so short.
 
 use household_sim::catalogue::{Need, Service, Skill};
+use household_sim::circle::{CUT_OFF, Circle, Rule};
 use household_sim::evening::{Held, Thanks};
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
@@ -15,7 +16,7 @@ use household_sim::task::{Activity, Manner, Setback, Step, Task, Why};
 use household_sim::wish::{
     ABROAD, CHARM, CLOSE, CONCERTS, DINNERS, EVENINGS, GOOD, PICTURES, Wish,
 };
-use household_sim::work::{ENTRY, Hours, Line, Mark};
+use household_sim::work::{Hours, Line, Mark};
 use household_sim::world::World;
 
 pub fn need(need: Need) -> &'static str {
@@ -100,6 +101,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::Helped => "was done a good turn by a guest",
         Moment::Heard => "was listened to",
         Moment::Harvested => "brought in a harvest",
+        Moment::CastOut => "was cast out",
     }
 }
 
@@ -125,27 +127,48 @@ pub fn skill(skill: Skill) -> &'static str {
     }
 }
 
-/// What somebody wishes for: "to cook for a living".
+pub fn circle(circle: Circle) -> &'static str {
+    match circle {
+        Circle::Street => "Neighbours' round",
+        Circle::Choir => "Choir",
+        Circle::Garden => "Garden club",
+        Circle::Football => "Football team",
+    }
+}
+
+/// How somebody stands with others, as they would say it.
+pub fn standing(standing: i32) -> &'static str {
+    match standing {
+        ..-10 => "hardly wanted",
+        -10..0 => "talked about",
+        0..15 => "put up with",
+        15..35 => "well liked",
+        _ => "one of them",
+    }
+}
+
+pub fn rule(rule: Rule) -> &'static str {
+    match rule {
+        Rule::Quiet => "Quiet at ten",
+        Rule::Dinner => "All to dinner",
+        Rule::Dishes => "Clear up",
+    }
+}
+
+/// What somebody did who did not keep to a rule.
+pub fn broke(rule: Rule) -> &'static str {
+    match rule {
+        Rule::Quiet => "is loud after ten",
+        Rule::Dinner => "does not come to dinner",
+        Rule::Dishes => "leaves the plate standing",
+    }
+}
+
+/// What somebody wishes for: "good dinners with everybody".
 pub fn wish(world: &World, what: Wish) -> String {
     match what {
-        Wish::Skill(Skill::Cooking, _) => "to be a really good cook".into(),
-        Wish::Skill(Skill::Painting, _) => "to be a really good painter".into(),
-        Wish::Skill(Skill::Learning, _) => "to be well read".into(),
-        Wish::Skill(Skill::Music, _) => "to play really well".into(),
-        Wish::Skill(Skill::Woodwork, _) => "to be a really good joiner".into(),
-        Wish::Skill(Skill::Gardening, _) => "to have a green thumb".into(),
-        Wish::Post(line, grade) => {
-            let title = line.titles()[usize::from(grade).min(3)].to_lowercase();
-            let head = title.starts_with("head") || title.starts_with("second");
-            let one = if head {
-                "the"
-            } else if title.starts_with(['a', 'e', 'i', 'o', 'u']) {
-                "an"
-            } else {
-                "a"
-            };
-            format!("to be {one} {title}")
-        }
+        Wish::Belong(of) => format!("to be one of the {}", circle(of).to_lowercase()),
+        Wish::Regard => "to be well thought of on the street".into(),
         Wish::Room => "a fine room of their own".into(),
         Wish::Show => "good things of their own making here".into(),
         Wish::Table => "good dinners with everybody".into(),
@@ -166,23 +189,11 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
     };
     let (has, of) = world.progress(id, person, &wished);
     match wished.what {
-        Wish::Skill(what, _) => format!("{} {has} of {of}", skill(what).to_lowercase()),
-        Wish::Post(line, _) => match &person.job {
-            Some(job) if job.line == line => match job.next() {
-                Some((Some(what), asks)) if person.skill(what) < asks => format!(
-                    "{} {} of {asks}, and good days",
-                    skill(what).to_lowercase(),
-                    person.skill(what)
-                ),
-                _ => format!("good days at work: {} of 100", job.standing),
-            },
-            _ => match line.skill() {
-                Some(what) if person.skill(what) < ENTRY => {
-                    format!("{} {ENTRY} to be taken on", skill(what).to_lowercase())
-                }
-                _ => "to begin there: see Work".into(),
-            },
-        },
+        Wish::Belong(circle) if !person.circles.contains(&circle) => {
+            "to join them first: see Circles".into()
+        }
+        Wish::Belong(_) => format!("to be there, and be liked there: {has} of {of}"),
+        Wish::Regard => format!("{has} of {of} neighbours to think well of them"),
         Wish::Room => format!("sleep alone in a room with charm {CHARM}"),
         Wish::Show => format!("{has} of {PICTURES} are here, quality {GOOD} or more"),
         Wish::Audience => {
@@ -228,6 +239,9 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::PlayedWell => "plays well for them",
         Deed::PlayedBadly => "practises in their ears",
         Deed::PlayedTogether => "played together",
+        Deed::MetInCircle => "is always there",
+        Deed::StayedAway => "stays away",
+        Deed::BrokeRule => "does not keep to the rules",
     }
 }
 
@@ -427,6 +441,7 @@ pub fn setback(because: Setback) -> &'static str {
         Setback::NoFridge => "there is no fridge",
         Setback::NoSink => "there is no sink",
         Setback::NoUse => "there is nothing to do there now",
+        Setback::TooLate => "it was too late for that",
         Setback::NotNow => "it is a bad moment",
         Setback::Pressing => "something was more pressing",
         Setback::Cancelled => "it was called off",
@@ -471,6 +486,7 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
         Activity::Work => "go to work".into(),
         Activity::Visit { to } => format!("go to {}", household(world, to)),
         Activity::GoHome => "go home".into(),
+        Activity::Meet { circle: of } => format!("go to the {}", circle(of).to_lowercase()),
         Activity::Go { .. } => "go there".into(),
         Activity::Drop => "drop asleep".into(),
         Activity::Linger => "look about".into(),
@@ -496,6 +512,12 @@ pub fn doing(world: &World, person: &Person) -> String {
     let lot = match person.at {
         Whereabouts::Work { until, .. } => {
             return format!("At work until {}", clock(until * 6 / 60 % (24 * 60)));
+        }
+        Whereabouts::Circle {
+            circle: of, until, ..
+        } => {
+            let until = clock(until / MINUTE % (24 * 60));
+            return format!("{} until {until}", circle(of));
         }
         Whereabouts::Street { to, .. } => {
             let owner = world.lot(to).and_then(|lot| lot.owner);
@@ -576,6 +598,7 @@ fn busy(world: &World, person: &Person, lot: LotId) -> String {
         Activity::Work => "Leaving for work".into(),
         Activity::Visit { .. } => "Setting out".into(),
         Activity::GoHome => "Taking leave".into(),
+        Activity::Meet { circle: of } => format!("Off to the {}", circle(of).to_lowercase()),
         Activity::Go { .. } => "Standing there as told".into(),
         Activity::Drop => "Asleep on the floor".into(),
         Activity::Linger => "Looking about".into(),
@@ -593,6 +616,7 @@ pub fn why(task: &Task) -> &'static str {
         Why::Asked => "they are expected",
         Why::Late => "it is time to go",
         Why::Called => "called to the table",
+        Why::Expected => "the others count on them",
     }
 }
 
@@ -608,6 +632,9 @@ pub fn trouble(world: &World, person: &Person) -> Option<String> {
         .collect();
     if person.lot().is_some() && world.is_asleep(person) {
         words.retain(|&word| word != lacking(Need::Sleep));
+    }
+    if i32::from(person.belongs) < CUT_OFF {
+        words.push("belongs nowhere");
     }
     let felt = person.felt.iter().filter(|f| f.what.weight().0 <= -5);
     if let Some(worst) = felt.min_by_key(|f| f.what.weight().0) {

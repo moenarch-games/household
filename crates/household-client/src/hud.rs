@@ -7,6 +7,7 @@ use crate::stage::{Walls, linear};
 use crate::ui::{self, CAP_HEIGHT, Item};
 use crate::words;
 use household_sim::catalogue::{Key, Need, Skill};
+use household_sim::circle::Rule;
 use household_sim::home::{HouseholdId, LotId, ObjectId};
 use household_sim::pass::Terms;
 use household_sim::person::{LOW, Person, PersonId};
@@ -58,6 +59,10 @@ pub enum Press {
     Life(bool),
     /// What can be changed about somebody's work.
     Work(PersonId),
+    /// What they could join or leave.
+    Circles(PersonId),
+    /// Whether something is expected of everybody at home.
+    Rule(Rule, bool),
     KeepHome,
     OpenHome,
     StartAnew,
@@ -206,6 +211,12 @@ fn standing(percent: i32) -> Vec4 {
     } else {
         straw().lerp(moss(), share * 2.0 - 1.0)
     }
+}
+
+/// The skills somebody has any of.
+fn known(person: &Person) -> impl Iterator<Item = Skill> + '_ {
+    let all = Skill::ALL.into_iter();
+    all.filter(|skill| person.skill(*skill) > 0)
 }
 
 /// The groups of furniture, in the catalogue's order.
@@ -607,13 +618,15 @@ impl Hud {
                 + 24.0
                 + work
                 + 6.0
-                + Skill::ALL.len() as f32 * 17.0
+                + known(person).count() as f32 * 17.0
+                + 24.0
+                + person.circles.len() as f32 * 17.0
                 + others * 31.0
                 + person.met.len().min(3) as f32 * 17.0
                 + 12.0;
         }
         let feels = f32::from(u8::from(!person.felt.is_empty()));
-        TABS + 7.0 * 17.0 + 26.0 + feels * 17.0 + 22.0 + person.queue.len() as f32 * 24.0 + 10.0
+        TABS + 8.0 * 17.0 + 26.0 + feels * 17.0 + 22.0 + person.queue.len() as f32 * 24.0 + 10.0
     }
 
     fn unfold(&mut self, shown: &Shown, id: PersonId, person: &Person, at: Vec2, room: f32) {
@@ -634,10 +647,12 @@ impl Hud {
             self.life(shown, id, person, Vec2::new(at.x, y), room);
             return;
         }
-        for need in Need::ALL {
-            let has = person.needs.of(need);
+        let needs = Need::ALL.map(|need| (words::need(need), person.needs.of(need)));
+        // It is no need of the hour, but as grave as hunger in the long run.
+        let belongs = ("Belonging", i32::from(person.belongs));
+        for (name, has) in needs.into_iter().chain([belongs]) {
             let colour = if has < LOW { clay() } else { ink(0.8) };
-            self.text(words::need(need), Vec2::new(at.x, y + 10.0), 13.0, colour);
+            self.text(name, Vec2::new(at.x, y + 10.0), 13.0, colour);
             self.bar(
                 Vec2::new(at.x + 72.0, y + 2.0),
                 Vec2::new(room - 72.0, 8.0),
@@ -775,7 +790,31 @@ impl Hud {
             ink(0.15),
         );
         y += 6.0;
-        for skill in Skill::ALL {
+        let home = sim.standing_at_home(id, person.household);
+        let words = home.map_or("Lives alone".into(), |standing| {
+            format!("At home: {}", words::standing(standing))
+        });
+        line(self, &words, y + 2.0, room - 72.0, ink(1.0));
+        let place = Vec2::new(at.x + room - 66.0, y);
+        let size = Vec2::new(66.0, 20.0);
+        self.button("Circles…", place, size, false, Press::Circles(id));
+        y += 24.0;
+        for &circle in &person.circles {
+            let standing = sim.standing(id, circle);
+            let words = format!(
+                "{}: {}",
+                words::circle(circle),
+                standing.map_or("new there", words::standing)
+            );
+            let colour = if standing.is_some_and(|it| it < 0) {
+                clay()
+            } else {
+                ink(0.8)
+            };
+            line(self, &words, y, room, colour);
+            y += 17.0;
+        }
+        for skill in known(person) {
             let level = person.skill(skill);
             line(self, words::skill(skill), y, 70.0, ink(0.8));
             self.bar(
@@ -834,7 +873,7 @@ impl Hud {
             return;
         };
         let wide = 400.0_f32.min(size.x - 20.0);
-        let tall = 242.0 + shown.people.len() as f32 * 19.0;
+        let tall = 288.0 + shown.people.len() as f32 * 19.0;
         let at = Vec2::new((size.x - wide) / 2.0, 74.0);
         self.slip(at, Vec2::new(wide, tall), 0.97, 10.0);
         let pen = at + Vec2::new(14.0, 0.0);
@@ -921,14 +960,24 @@ impl Hud {
             "What is made here to be sold fetches {}% of its price today",
             home.eager
         );
-        self.fitted(&line, pen + Vec2::new(0.0, 197.0), 13.0, room, ink(0.8));
+        self.fitted(&line, pen + Vec2::new(0.0, 243.0), 13.0, room, ink(0.8));
+        let label = Vec2::new(pen.x, at.y + 205.0);
+        self.text("House rules", label, 13.0, ink(0.8));
+        for (i, rule) in Rule::ALL.into_iter().enumerate() {
+            let each = (room - 88.0) / 3.0;
+            let place = Vec2::new(pen.x + 88.0 + i as f32 * each, at.y + 190.0);
+            let (size, on) = (Vec2::new(each - 5.0, 22.0), home.rules.contains(&rule));
+            self.button(words::rule(rule), place, size, on, Press::Rule(rule, !on));
+        }
+        let line = "Who does not keep to them loses the others' good opinion";
+        self.fitted(line, pen + Vec2::new(0.0, 226.0), 12.0, room, ink(0.6));
         self.text(
             "What they want",
-            pen + Vec2::new(0.0, 222.0),
+            pen + Vec2::new(0.0, 268.0),
             13.0,
             ink(0.55),
         );
-        let mut y = at.y + 228.0;
+        let mut y = at.y + 274.0;
         for &id in &shown.people {
             let Some((person, wished)) = sim.person(id).and_then(|p| Some((p, p.wish?))) else {
                 continue;
@@ -1732,11 +1781,11 @@ impl Hud {
             ),
             (
                 "Their life",
-                "on a slip: what the wish needs, their work, who gets on with whom",
+                "on a slip: wish, work, how they stand at home and in their circles",
             ),
             (
                 "The money",
-                "opens the household's book: wages, bills, what is eaten",
+                "opens the household's book: wages, bills, what is eaten, the house rules",
             ),
             (
                 "Street",

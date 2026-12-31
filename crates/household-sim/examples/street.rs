@@ -141,18 +141,12 @@ impl Play {
         let Some(wish) = person.wish.map(|wished| wished.what) else {
             return;
         };
-        let work = person.job.as_ref().map(|job| job.line);
+        let member = matches!(wish, Wish::Belong(circle) if person.circles.contains(&circle));
         let craft = self.world.craft(person);
         let good = person.skill(craft) >= 45;
         match wish {
-            Wish::Skill(skill, _) => self.practise(id, skill, false),
-            Wish::Post(line, _) => {
-                if work != Some(line) {
-                    self.say(&Command::TakeJob { person: id, line });
-                }
-                if let Some(skill) = line.skill() {
-                    self.practise(id, skill, false);
-                }
+            Wish::Belong(circle) if !member => {
+                self.say(&Command::Join { person: id, circle });
             }
             Wish::Show | Wish::Hung => self.practise(id, craft, good),
             Wish::Audience => self.practise(id, Skill::Music, false),
@@ -165,7 +159,7 @@ impl Play {
                 let manner = Manner::Listen;
                 self.tell(id, Activity::Talk { with, manner });
             }
-            Wish::Room => {}
+            Wish::Room | Wish::Belong(_) | Wish::Regard => {}
         }
     }
 

@@ -2,6 +2,7 @@
 //! they were told, and it is carried out in steps.
 
 use crate::catalogue::{Movement, Need, Prop};
+use crate::circle::Circle;
 use crate::grid::Spot;
 use crate::home::{HouseholdId, ObjectId, ThingId};
 use crate::person::PersonId;
@@ -72,6 +73,10 @@ pub enum Activity {
     Visit {
         to: HouseholdId,
     },
+    /// Goes to where a circle of theirs meets.
+    Meet {
+        circle: Circle,
+    },
     /// Takes leave where they are a guest.
     GoHome,
     /// Goes somewhere and stands there.
@@ -102,6 +107,8 @@ pub enum Why {
     Late,
     /// Somebody calls them to the table.
     Called,
+    /// A circle of theirs meets and counts on them.
+    Expected,
 }
 
 /// Where one has to be for a step.
@@ -164,6 +171,8 @@ pub enum Setback {
     NoSink,
     /// It is not sown, not dry or not ripe.
     NoUse,
+    /// It is all but over.
+    TooLate,
     /// The other one is out, asleep or busy.
     NotNow,
     /// Something more pressing came up.

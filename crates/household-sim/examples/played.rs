@@ -165,16 +165,10 @@ fn follow(world: &mut World, id: PersonId, ids: &[PersonId]) {
     let Some(wish) = person.wish.map(|wished| wished.what) else {
         return;
     };
-    let work = person.job.as_ref().map(|job| job.line);
+    let member = |circle| person.circles.contains(&circle);
     match wish {
-        Wish::Skill(skill, _) => practise(world, id, skill, false),
-        Wish::Post(line, _) => {
-            if work != Some(line) {
-                let _ = world.apply(ME, &Command::TakeJob { person: id, line });
-            }
-            if let Some(skill) = line.skill() {
-                practise(world, id, skill, false);
-            }
+        Wish::Belong(circle) if !member(circle) => {
+            let _ = world.apply(ME, &Command::Join { person: id, circle });
         }
         Wish::Show => {
             let craft = world.craft(&world.state.people[&id]);
@@ -193,7 +187,7 @@ fn follow(world: &mut World, id: PersonId, ids: &[PersonId]) {
         }
         // A room is built, not told; here only when there is money to spare. And this home stands
         // alone: `--example street` has the neighbours.
-        Wish::Room | Wish::Guests | Wish::Hung => {
+        Wish::Room | Wish::Guests | Wish::Hung | Wish::Belong(_) | Wish::Regard => {
             let _ = ids;
         }
     }

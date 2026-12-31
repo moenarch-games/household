@@ -2,6 +2,7 @@
 
 use crate::words;
 use household_sim::catalogue::{Kind, Service, Skill, Tends};
+use household_sim::circle::Circle;
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId, ObjectId, Switch, ThingId, ThingKind};
 use household_sim::pass::Terms;
@@ -122,6 +123,41 @@ fn lesson(sim: &World, teacher: Option<PersonId>, learner: Option<PersonId>) -> 
         Some(Skill::Gardening) => "what a garden needs",
         None => "",
     }
+}
+
+/// What somebody could join or leave, with when it meets and what is expected there.
+pub fn circles(sim: &World, id: PersonId) -> Vec<Offered> {
+    let Some(person) = sim.person(id) else {
+        return Vec::new();
+    };
+    let each = Circle::ALL.into_iter().map(|circle| {
+        let member = person.circles.contains(&circle);
+        let (day, from, _) = circle.meets();
+        let strict = if sim.is_strict(circle) {
+            "whoever stays away is not forgiven soon"
+        } else {
+            "they take it easy"
+        };
+        let when = format!("{}s {}", words::DAYS[day as usize], words::clock(from));
+        let note = match sim.may_join(id, circle) {
+            Err(because) if !member => format!("{when}; {because}"),
+            _ => format!("{when}; {strict}"),
+        };
+        let name = words::circle(circle).to_lowercase();
+        let (words, ask) = if member {
+            (
+                format!("Leave the {name}"),
+                Command::Leave { person: id, circle },
+            )
+        } else {
+            (
+                format!("Join the {name}"),
+                Command::Join { person: id, circle },
+            )
+        };
+        (words, note, Deed::Ask(ask))
+    });
+    each.collect()
 }
 
 /// What can be changed about somebody's work.

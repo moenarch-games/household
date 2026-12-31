@@ -4,6 +4,7 @@
 use crate::catalogue::{
     Key, Kind, Movement, Need, Offer, Posture, Prop, Service, Skill, Stands, Whence,
 };
+use crate::circle::Rule;
 use crate::evening::{BEFORE, LUCK};
 use crate::grid::{Cell, Spot, Turn};
 use crate::home::{At, HouseholdId, LotId, Made, Object, ObjectId, Switch, ThingId, ThingKind};
@@ -387,9 +388,14 @@ impl World {
                     steps: (1, 1),
                 })
             }
-            Activity::Visit { .. } | Activity::GoHome => {
+            Activity::Visit { .. } | Activity::GoHome | Activity::Meet { .. } => {
                 if task.stage > 0 {
                     return Next::Done;
+                }
+                if let Activity::Meet { circle } = task.what
+                    && !self.meets_still(circle, 25)
+                {
+                    return Next::Fail(Setback::TooLate);
                 }
                 let gate = self.lot(home).map_or(person.spot, |lot| lot.gate.middle());
                 Next::Do(Errand {
@@ -1158,6 +1164,10 @@ impl World {
                 }
                 if self.guests(home).next().is_some() {
                     self.call_to_table(id, home, pot);
+                } else if self.has_rule(person.household, Rule::Dinner)
+                    && matches!(self.minute() / 60, 17..=20)
+                {
+                    self.call_family((id, person), home, pot);
                 }
             }
             (Activity::Snack { .. }, 1) => {
@@ -1248,10 +1258,18 @@ impl World {
                 } else {
                     50
                 };
+                let ruled = self.has_rule(person.household, Rule::Dishes);
+                let tidy = if ruled {
+                    tidy.max(person.conforms())
+                } else {
+                    tidy
+                };
                 if chance(self, tidy) {
                     let clear =
                         person.task(Activity::Clear { thing: plate }, Why::Chore, None, step);
                     person.queue.insert(1, clear);
+                } else {
+                    self.break_rule(id, person, home, Rule::Dishes);
                 }
             }
             (Activity::Clear { thing }, 1) => {
@@ -1306,6 +1324,7 @@ impl World {
             }
             (Activity::Visit { to }, _) => self.set_out(id, person, Some(to)),
             (Activity::GoHome, _) => self.set_out(id, person, None),
+            (Activity::Meet { circle }, _) => self.leave_for_circle(id, person, home, circle),
             _ => {}
         }
     }

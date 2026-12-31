@@ -9,6 +9,7 @@ pub mod build;
 pub mod catalogue;
 pub mod chance;
 mod choose;
+pub mod circle;
 mod errand;
 pub mod evening;
 mod furnish;

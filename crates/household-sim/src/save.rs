@@ -20,13 +20,13 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -271,15 +271,11 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
             && job.marks.len() <= 8
     });
     ensure(job, "somebody's work")?;
-    let sound = |wish: Wish| match wish {
-        Wish::Skill(_, to) => (1..=100).contains(&to),
-        Wish::Post(_, grade) => (1..GRADES).contains(&usize::from(grade)),
-        _ => true,
-    };
+    ensure((0..=100).contains(&it.belongs), "where somebody belongs")?;
     let wished = it.wish.is_none_or(|w: Wished| {
-        sound(w.what) && (0..=100).contains(&w.best) && w.moved < 1 << 40 && w.since < 1 << 40
+        (0..=100).contains(&w.best) && w.moved < 1 << 40 && w.since < 1 << 40
     });
-    let met = it.met.len() <= REMEMBERED && it.met.iter().all(|met| sound(met.what));
+    let met = it.met.len() <= REMEMBERED;
     ensure(wished && met, "what somebody wishes for")
 }
 
@@ -364,6 +360,7 @@ impl World {
         for person in state.people.values() {
             let (Whereabouts::Lot(home)
             | Whereabouts::Work { home, .. }
+            | Whereabouts::Circle { home, .. }
             | Whereabouts::Street { to: home, .. }) = person.at;
             let lot = state
                 .lots
@@ -545,6 +542,7 @@ impl World {
             owed: 0,
             since: None,
             fare: Fare::default(),
+            rules: BTreeSet::new(),
             larder: 0,
             eager: 100,
             weeks: [Week::default(); 2],

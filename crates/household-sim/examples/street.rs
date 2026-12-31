@@ -1,18 +1,29 @@
-//! Plays the first home of a street by one way of living with neighbours each, for some weeks, and
-//! says what becomes of the household and of the street; and once lets nobody play.
+//! Plays each home of a street by one way of living each, for some weeks, and says what becomes of
+//! the household; how the ways rank for each home, and what an evening with guests costs and brings.
 //!
-//! `cargo run --release -p household-sim --example street -- [weeks] [seeds] [--each]`
+//! `cargo run --release -p household-sim --example street -- [weeks] [seeds] [--from SEED]
+//! [--home 0-3] [--strangers] [--only PLAN,PLAN] [--each] [--counts]`
+//!
+//! `--strangers` puts three homes made from the seed next to the first one, instead of those the
+//! game brings along. Judge a change on seeds, and on strangers, that it was not tried on.
 
+use household_sim::build::Build;
 use household_sim::catalogue::{Need, Skill};
+use household_sim::grid::{Cell, Turn};
 use household_sim::home::{HouseholdId, LotId, ObjectId, ThingKind};
 use household_sim::pass::Terms;
 use household_sim::person::{DAY, HOUR, MINUTE, Person, PersonId, Shun};
+use household_sim::picture::Album;
 use household_sim::purse::Fare;
+use household_sim::save::Home;
 use household_sim::street::Welcome;
 use household_sim::task::{Activity, Manner};
 use household_sim::wish::Wish;
-use household_sim::{Catalogue, Command, Event, PlayerId, World, starter};
+use household_sim::work::{Hours, Line};
+use household_sim::{Catalogue, Command, Event, PlayerId, World, generate, starter, watch};
 use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const ME: PlayerId = PlayerId(1);
 
@@ -28,14 +39,32 @@ enum Plan {
     Visits,
     /// What is painted goes to the neighbours, for money where they pay.
     Trades,
+    /// Everybody has work, long days, and practises for it.
+    Works,
+    /// Whoever is free practises what they are best at, or wish to be.
+    Learns,
+    /// Some of everything: work while money is short, guests two or three evenings a week, a call
+    /// on whoever owes them something, a picture sold where it is wanted, and else their wishes.
+    Mixes,
 }
 
-const PLANS: [Plan; 5] = [
+const PLANS: [Plan; 8] = [
     Plan::Nobody,
     Plan::Keeps,
     Plan::Hosts,
     Plan::Visits,
     Plan::Trades,
+    Plan::Works,
+    Plan::Learns,
+    Plan::Mixes,
+];
+/// The ways that are compared with each other: each a single habit.
+const HABITS: [Plan; 5] = [
+    Plan::Hosts,
+    Plan::Visits,
+    Plan::Trades,
+    Plan::Works,
+    Plan::Learns,
 ];
 
 struct Play {
@@ -44,6 +73,8 @@ struct Play {
     home: HouseholdId,
     lot: LotId,
     ids: Vec<PersonId>,
+    /// Why those who were not coming said no.
+    refused: BTreeMap<String, u32>,
 }
 
 impl Play {
@@ -91,7 +122,9 @@ impl Play {
         }
         match skill {
             Skill::Cooking => {
-                self.tell(id, Activity::Cook { hob: None });
+                if !self.has_evening() || self.is_cook(id) {
+                    self.tell(id, Activity::Cook { hob: None });
+                }
             }
             Skill::Painting => self.at(id, "easel", u8::from(keeps)),
             Skill::Learning => self.at(id, "bookshelf", 0),
@@ -118,7 +151,7 @@ impl Play {
             Wish::Show | Wish::Hung => self.practise(id, craft, good),
             Wish::Audience => self.practise(id, Skill::Music, false),
             Wish::Table | Wish::Guests => {
-                if self.world.minute() / 60 == 17 {
+                if self.world.minute() / 60 == 17 && (!self.has_evening() || self.is_cook(id)) {
                     self.tell(id, Activity::Cook { hob: None });
                 }
             }
@@ -206,11 +239,137 @@ impl Play {
         }
     }
 
+    /// Whether somebody is the one to cook for guests: the best at it of those at home, and one pot
+    /// is enough. (Until 2026-12-30 everybody who was free cooked a dinner for the same guests.)
+    fn is_cook(&self, id: PersonId) -> bool {
+        let here = |other: &&PersonId| {
+            let person = &self.world.state.people[*other];
+            person.lot() == Some(self.lot) && !self.world.is_asleep(person)
+        };
+        let skill = |other: &&PersonId| {
+            let person = &self.world.state.people[*other];
+            (person.skill(Skill::Cooking), std::cmp::Reverse(**other))
+        };
+        let cooks = |other: &PersonId| {
+            let mut queue = self.world.state.people[other].queue.iter();
+            queue.any(|t| matches!(t.what, Activity::Cook { .. }))
+        };
+        let lot = self.world.lot(self.lot).expect("a home");
+        let stands = lot.things.values().any(|thing| {
+            matches!(thing.kind, ThingKind::Meal { portions: 3.., since, .. }
+                if self.world.state.step < since + 3 * HOUR)
+        });
+        self.ids.iter().filter(here).max_by_key(skill) == Some(&id)
+            && !self.ids.iter().any(cooks)
+            && !stands
+    }
+
+    /// Whether guests come tonight: then nobody uses the stove but whoever cooks for them.
+    fn has_evening(&self) -> bool {
+        self.world.minute() >= 15 * 60 && self.world.expected(self.home, 5).next().is_some()
+    }
+
+    /// Money that is not needed goes into the home and onto the table, whatever the way of living:
+    /// a purse is worth nothing by itself.
+    fn spend(&mut self) {
+        let home = &self.world.state.households[&self.home];
+        let spare = home.money - home.owed - self.world.weekly_bills(self.home);
+        let fare = if spare > 600 { Fare::Fine } else { Fare::Good };
+        self.say(&Command::Fare(fare));
+        if spare < 800 {
+            return;
+        }
+        let catalogue = self.world.catalogue().clone();
+        let lot = self.world.lot(self.lot).expect("a home");
+        let has = |kind: &str| {
+            let all = lot.objects.values();
+            all.filter(|o| o.kind.as_str() == kind).count()
+        };
+        let plan = self.world.plan(self.lot);
+        // The plainest room first.
+        let mut rooms: Vec<_> = plan.rooms.iter().filter(|room| !room.outdoors).collect();
+        rooms.sort_by_key(|room| (room.charm, std::cmp::Reverse(room.tiles.len())));
+        let before = self.world.troubles(self.lot).len();
+        for kind in [
+            "plant",
+            "rug",
+            "armchair",
+            "television",
+            "bookshelf",
+            "lamp.floor",
+        ] {
+            let most = if kind == "plant" || kind == "rug" {
+                6
+            } else {
+                2
+            };
+            if has(kind) >= most || catalogue.kind_of(&kind.into()).is_none() {
+                continue;
+            }
+            for room in &rooms {
+                for tile in &room.tiles {
+                    for turn in Turn::ALL {
+                        let what = Build::Buy {
+                            kind: kind.into(),
+                            cell: Cell::new(tile.x * 2, tile.y * 2),
+                            turn,
+                            picture: None,
+                        };
+                        let fine = self.world.preview(self.home, self.lot, &what);
+                        if fine.is_ok_and(|(_, troubles)| troubles.len() <= before) {
+                            let lot = self.lot;
+                            self.say(&Command::Build { lot, what });
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn is_tired(&self, id: PersonId, skill: Skill) -> bool {
+        let practice = self.world.state.people[&id].skills.get(&skill);
+        practice.is_some_and(|practice| practice.is_tired(self.world.day() as u32))
+    }
+
+    /// Whoever has no work takes what they are best at, and the days are long; whoever mixes does
+    /// so only while money is short.
+    fn see_to_work(&mut self) {
+        let home = &self.world.state.households[&self.home];
+        let spare = home.money - home.owed - self.world.weekly_bills(self.home);
+        for id in self.ids.clone() {
+            let person = &self.world.state.people[&id];
+            let Some(job) = &person.job else {
+                if self.plan == Plan::Works || spare < 100 {
+                    let mut lines = Line::ALL.to_vec();
+                    let skill = |line: &Line| line.skill().map_or(1, |s| person.skill(s));
+                    lines.sort_by_key(|line| std::cmp::Reverse(skill(line)));
+                    let open = |line: &Line| self.world.may_take(person, *line).is_ok();
+                    if let Some(line) = lines.into_iter().find(open) {
+                        self.say(&Command::TakeJob { person: id, line });
+                    }
+                }
+                continue;
+            };
+            let hours = match self.plan {
+                Plan::Works => Hours::Long,
+                _ if spare < 300 => Hours::Long,
+                _ => Hours::Full,
+            };
+            if job.hours != hours {
+                self.say(&Command::Hours { person: id, hours });
+            }
+        }
+    }
+
     fn half_hour(&mut self) {
         let (hour, day) = (self.world.minute() / 60, self.world.day());
         let plan = self.plan;
         if plan == Plan::Nobody || !(9..22).contains(&hour) {
             return;
+        }
+        if hour == 12 && self.world.minute() % 60 < 30 {
+            self.spend();
         }
         if plan == Plan::Keeps {
             for id in self.ids.clone() {
@@ -225,10 +384,22 @@ impl Play {
                 }
             }
         }
-        if plan == Plan::Trades {
+        if plan == Plan::Trades || plan == Plan::Mixes {
             self.trade();
         }
-        if plan == Plan::Hosts && hour == 11 && day % 7 != 0 {
+        if matches!(plan, Plan::Works | Plan::Mixes) && hour == 10 {
+            self.see_to_work();
+        }
+        // Whoever mixes has guests every other evening and pays for it only while there is money.
+        let home = &self.world.state.households[&self.home];
+        let spare = home.money - home.owed - self.world.weekly_bills(self.home);
+        let asks = match plan {
+            Plan::Hosts => day % 7 != 0,
+            Plan::Mixes => day % 2 == 1 && spare > 0,
+            _ => false,
+        };
+        // In good time: neighbours nobody plays ask at ten, and then they have something on.
+        if asks && hour == 9 && self.world.minute() % 60 < 30 {
             let by = self.ids.iter().copied();
             let by = by.filter(|&id| self.world.state.people[&id].lot().is_some());
             let by: Vec<PersonId> = by.collect();
@@ -236,18 +407,33 @@ impl Play {
             guests.retain(|id| !self.ids.contains(id));
             let turn = day as usize % guests.len();
             guests.rotate_left(turn);
+            if plan == Plan::Mixes {
+                // Those they wish to know better first, and then those who like them.
+                let keen = |id: &PersonId| {
+                    let of = by.iter().map(|b| {
+                        let me = &self.world.state.people[b];
+                        let wished = me.wish.is_some_and(|w| w.what == Wish::Friend(*id));
+                        me.liking(*id) + 100 * i32::from(wished)
+                    });
+                    std::cmp::Reverse(of.max().unwrap_or(0))
+                };
+                guests.sort_by_key(keen);
+            }
             let mut said = 0;
             for guest in guests {
                 if said < 3 && by.iter().any(|&by| self.say(&Command::Ask { by, guest })) {
                     said += 1;
+                } else if said < 3 {
+                    let why = by.first().map(|&by| self.world.would_come(guest, by));
+                    *self.refused.entry(format!("{why:?}")).or_default() += 1;
                 }
             }
         }
-        if plan == Plan::Hosts {
-            // Something better on the evenings with guests only.
-            let guests = self.world.expected(self.home, 3).next().is_some();
-            let fare = if guests { Fare::Fine } else { Fare::Good };
-            self.say(&Command::Fare(fare));
+        if matches!(plan, Plan::Hosts | Plan::Mixes)
+            && self.world.expected(self.home, 3).next().is_some()
+        {
+            // Something better on the evenings with guests.
+            self.say(&Command::Fare(Fare::Fine));
         }
         if (18..21).contains(&hour) && self.world.expected(self.home, 2).next().is_none() {
             self.call();
@@ -267,7 +453,7 @@ impl Play {
                 continue;
             }
             match plan {
-                Plan::Hosts if asked && hour == 17 => {
+                Plan::Hosts | Plan::Mixes if asked && hour == 17 && self.is_cook(id) => {
                     self.tell(id, Activity::Cook { hob: None });
                 }
                 Plan::Visits if (10..20).contains(&hour) && day % 2 == u64::from(id.0 % 2) => {
@@ -276,7 +462,31 @@ impl Play {
                 Plan::Trades if (15..19).contains(&hour) && day % 3 == u64::from(id.0 % 3) => {
                     self.go_out(id, day);
                 }
-                Plan::Trades if person.skill(Skill::Painting) >= 25 => self.at(id, "easel", 1),
+                Plan::Trades if person.skill(self.world.craft(person)) >= 25 => {
+                    let craft = self.world.craft(person);
+                    self.practise(id, craft, true);
+                }
+                Plan::Works => {
+                    let skill = person.job.as_ref().and_then(|job| job.line.skill());
+                    match skill.filter(|&skill| !self.is_tired(id, skill)) {
+                        Some(skill) => self.practise(id, skill, false),
+                        None => self.follow(id),
+                    }
+                }
+                Plan::Learns => {
+                    let mut all = Skill::ALL;
+                    all.sort_by_key(|&skill| {
+                        let strives = self.world.strives_for(person, skill);
+                        std::cmp::Reverse((strives, person.skill(skill)))
+                    });
+                    match all.into_iter().find(|&skill| !self.is_tired(id, skill)) {
+                        Some(skill) => self.practise(id, skill, false),
+                        None => self.follow(id),
+                    }
+                }
+                Plan::Mixes if (14..19).contains(&hour) && day % 4 == u64::from(id.0 % 4) => {
+                    self.go_out(id, day);
+                }
                 _ => self.follow(id),
             }
         }
@@ -303,8 +513,24 @@ struct Came {
     owes: i32,
 }
 
+/// What a way of living is judged by, each good by itself. Nothing is added up over them but the
+/// rank a way takes in each.
+const GOODS: [&str; 5] = ["wealth", "mood", "wishes", "friends", "skills"];
+
+/// The household that was played.
+#[derive(Clone, Default)]
+struct Mine {
+    /// Money and home at the end less those at the start, mood over all the weeks, wishes met,
+    /// warmth with the neighbours, and skills gained.
+    goods: [i32; 5],
+    /// Hours a person and day by what they went to.
+    time: BTreeMap<&'static str, f64>,
+    /// A week's wages, sales, food and bills.
+    book: [i32; 4],
+}
+
 struct Result {
-    homes: Vec<Came>,
+    mine: Mine,
     counts: BTreeMap<&'static str, u32>,
     text: String,
 }
@@ -350,9 +576,98 @@ fn look(world: &World, moods: &BTreeMap<PersonId, i64>, hours: i64) -> Vec<Came>
     homes.collect()
 }
 
-fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
-    let mut world = starter::street(seed, ME, Catalogue::own());
-    let home = world.state.players[&ME].household;
+/// A street with the first home and three made from the seed.
+fn strangers(seed: u64) -> World {
+    let mut world = starter::start(seed, ME, Catalogue::own());
+    for i in 0..3 {
+        let how = if (seed + i).is_multiple_of(4) {
+            generate::Home::Bare
+        } else {
+            generate::Home::Good
+        };
+        let other = generate::home(seed * 31 + i, how, Catalogue::own());
+        let id = *other.state.households.keys().next().expect("a household");
+        let text = other.write_home(id, &Album::new()).expect("a home");
+        let home = Home::read(&text, world.catalogue()).expect("a sound home");
+        let at = world.next_plot(home.lot.size);
+        world.settle_home(home, at);
+    }
+    world
+}
+
+/// An evening with guests who were asked, as the household's book and what happens tell it.
+#[derive(Default)]
+struct Evening {
+    asked: usize,
+    came: u32,
+    food: i32,
+    cooked: u32,
+    /// How the visits were that ended.
+    went: Vec<i8>,
+    said: Vec<String>,
+}
+
+impl Evening {
+    fn begins(world: &World, home: HouseholdId) -> Self {
+        Self {
+            asked: world.expected(home, 3).count(),
+            food: world.state.households[&home].weeks[0].food,
+            ..Self::default()
+        }
+    }
+
+    fn note(&mut self, world: &World, home: HouseholdId, event: &Event) {
+        let ours = |id: &PersonId| world.person(*id).is_some_and(|p| p.household == home);
+        match event {
+            Event::CameOver { host, asked, .. } if *host == home && *asked => self.came += 1,
+            Event::WentHome { host, went, .. } if *host == home => self.went.push(*went),
+            Event::Done { person, what } if ours(person) => {
+                self.cooked += u32::from(matches!(what, Activity::Cook { .. }));
+            }
+            _ => {}
+        }
+    }
+
+    fn ends(&self, world: &World, home: HouseholdId) -> String {
+        let food = world.state.households[&home].weeks[0].food - self.food;
+        let moods: Vec<String> = (world.members(home))
+            .map(|(_, p)| format!("{} {}", p.name, p.mood()))
+            .collect();
+        format!(
+            "    evening of day {}: {} asked, {} came, cooked {} times for ${food}, visits {:?}, {}; {}\n",
+            world.day(),
+            self.asked,
+            self.came,
+            self.cooked,
+            self.went,
+            moods.join(", "),
+            self.said.join(", ")
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Run {
+    plan: Plan,
+    seed: u64,
+    /// Which home of the street is played.
+    home: usize,
+    strangers: bool,
+    weeks: u64,
+}
+
+fn play(run: Run) -> Result {
+    let Run {
+        plan, seed, weeks, ..
+    } = run;
+    let mut world = if run.strangers {
+        strangers(seed)
+    } else {
+        starter::street(seed, ME, Catalogue::own())
+    };
+    let all: Vec<HouseholdId> = world.state.households.keys().copied().collect();
+    let home = all[run.home];
+    world.join(ME, home).expect("the home is there");
     if plan == Plan::Nobody {
         world.leave(ME);
     }
@@ -364,10 +679,24 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
         home,
         lot,
         ids,
+        refused: BTreeMap::new(),
     };
     if plan == Plan::Keeps {
         it.say(&Command::Door(Welcome::Nobody));
     }
+    let wealth = |world: &World| {
+        let home = &world.state.households[&home];
+        home.money - home.owed + world.lot(lot).map_or(0, |lot| lot.worth())
+    };
+    let skills = |world: &World| -> i32 {
+        let all = world.members(home);
+        all.map(|(_, p)| Skill::ALL.map(|s| p.skill(s)).iter().sum::<i32>())
+            .sum()
+    };
+    let began = (wealth(&it.world), skills(&it.world));
+    let mut mine = Mine::default();
+    let mut mood = 0;
+    let mut evening = Evening::default();
     let mut counts: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut text = String::new();
     let mut homes = Vec::new();
@@ -379,7 +708,21 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
                 it.half_hour();
             }
             it.world.step();
+            if step % (10 * MINUTE) == 0 {
+                let people = it.ids.len() as f64;
+                for (_, person) in it.world.members(home) {
+                    let what = if person.visit.is_some() {
+                        "next door"
+                    } else {
+                        watch::pastime(&it.world, person)
+                    };
+                    *mine.time.entry(what).or_default() += 1.0 / 6.0 / people / (7 * weeks) as f64;
+                }
+            }
             if step % HOUR == 0 {
+                for (_, person) in it.world.members(home) {
+                    mood += i64::from(person.mood());
+                }
                 for (&id, person) in &it.world.state.people {
                     *moods.entry(id).or_default() += i64::from(person.mood());
                     let sums = needs.entry(id).or_default();
@@ -388,7 +731,15 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
                     }
                 }
             }
+            let minute = it.world.minute();
+            if step % MINUTE == 0 && minute == 17 * 60 {
+                evening = Evening::begins(&it.world, home);
+            }
+            if step % MINUTE == 0 && minute == 23 * 60 + 30 && evening.came > 0 {
+                text += &evening.ends(&it.world, home);
+            }
             for event in it.world.take_events() {
+                evening.note(&it.world, home, &event);
                 let what = match event {
                     Event::CameOver { asked: true, .. } => "came as asked",
                     Event::CameOver { .. } => "dropped in",
@@ -432,6 +783,11 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
             }
         }
         homes = look(&it.world, &moods, 7 * 24);
+        let last = it.world.state.households[&home].weeks[1];
+        for (sum, by) in (mine.book.iter_mut()).zip([last.wages, last.sales, last.food, last.bills])
+        {
+            *sum += by / weeks as i32;
+        }
         for (id, sums) in &needs {
             let name = &it.world.state.people[id].name;
             let sums = Need::ALL.iter().zip(sums);
@@ -458,7 +814,16 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
             );
         }
     }
+    text += &format!("    refused: {:?}\n", it.refused);
     let world = &it.world;
+    let ours = &homes[run.home];
+    mine.goods = [
+        wealth(world) - began.0,
+        (mood / (weeks * 7 * 24) as i64 / it.ids.len() as i64) as i32,
+        ours.met,
+        ours.warmth,
+        skills(world) - began.1,
+    ];
     for (id, person) in &world.state.people {
         let name = |id: PersonId| world.person(id).map_or("?", |p| p.name.as_str());
         let known = person.feelings.iter().map(|(&other, f)| {
@@ -473,82 +838,203 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Result {
         let known: Vec<String> = known.collect();
         text += &format!("  {} wants {wish:?}; {}\n", person.name, known.join("; "));
     }
-    Result {
-        homes,
-        counts,
-        text,
+    Result { mine, counts, text }
+}
+
+/// The rank of each run in each good, from 1 for the best; those alike share theirs.
+fn ranks(some: &[&Mine]) -> Vec<[f64; 5]> {
+    let rank = |i: usize, good: usize| {
+        let mine = some[i].goods[good];
+        let better = some.iter().filter(|other| other.goods[good] > mine).count();
+        let alike = some
+            .iter()
+            .filter(|other| other.goods[good] == mine)
+            .count();
+        better as f64 + (alike as f64 + 1.0) / 2.0
+    };
+    (0..some.len())
+        .map(|i| std::array::from_fn(|good| rank(i, good)))
+        .collect()
+}
+
+/// For each way: its mean rank in each good and over all, and in how many streets it came out
+/// first and last.
+fn compare(all: &[(Run, Result)], plans: &[Plan], home: Option<usize>) {
+    let mut sums = vec![[0.0; 5]; plans.len()];
+    let mut ends = vec![(0, 0); plans.len()];
+    let mut streets: Vec<(usize, u64)> = all.iter().map(|(run, _)| (run.home, run.seed)).collect();
+    streets.sort_unstable();
+    streets.dedup();
+    streets.retain(|(at, _)| home.is_none_or(|home| home == *at));
+    for &(at, seed) in &streets {
+        let of = |plan: &Plan| {
+            let mut all = all.iter();
+            all.find(|(run, _)| (run.plan, run.home, run.seed) == (*plan, at, seed))
+                .map(|(_, came)| &came.mine)
+        };
+        let some: Vec<&Mine> = plans.iter().filter_map(of).collect();
+        let ranks = ranks(&some);
+        let over: Vec<f64> = ranks.iter().map(|rank| rank.iter().sum()).collect();
+        let first = over.iter().copied().fold(f64::MAX, f64::min);
+        let last = over.iter().copied().fold(0.0, f64::max);
+        for (i, rank) in ranks.iter().enumerate() {
+            sums[i]
+                .iter_mut()
+                .zip(rank)
+                .for_each(|(sum, by)| *sum += by);
+            ends[i].0 += i32::from(over[i] == first);
+            ends[i].1 += i32::from(over[i] == last);
+        }
+    }
+    let n = streets.len() as f64;
+    print!("{:10}", "rank in");
+    GOODS.iter().for_each(|good| print!(" {good:>8}"));
+    println!(" {:>8} {:>7} {:>7}   of {n}", "all", "first", "last");
+    for (i, plan) in plans.iter().enumerate() {
+        print!("{:10}", format!("{plan:?}"));
+        sums[i].iter().for_each(|sum| print!(" {:8.1}", sum / n));
+        let over = sums[i].iter().sum::<f64>() / 5.0 / n;
+        println!(" {over:8.2} {:7} {:7}", ends[i].0, ends[i].1);
     }
 }
 
 fn main() {
-    let numbers: Vec<u64> = std::env::args().filter_map(|a| a.parse().ok()).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let after = |name: &str| {
+        let at = args.iter().position(|a| a == name)?;
+        args.get(at + 1).cloned()
+    };
+    let is = |name: &str| args.iter().any(|a| a == name);
+    let numbers: Vec<u64> = args.iter().map_while(|a| a.parse().ok()).collect();
     let weeks = numbers.first().copied().unwrap_or(4);
     let seeds = numbers.get(1).copied().unwrap_or(3);
-    let each = std::env::args().any(|a| a == "--each");
-    let mut runs: Vec<(Plan, u64)> = Vec::new();
-    for plan in PLANS {
-        runs.extend((1..=seeds).map(|seed| (plan, seed)));
-    }
-    let mut all: Vec<(Plan, u64, Result)> = Vec::new();
-    // Four at a time: others work on this computer as well.
-    for some in runs.chunks(4) {
-        std::thread::scope(|scope| {
-            let runs = some.iter().map(|&(plan, seed)| {
-                let run = scope.spawn(move || play(plan, seed, weeks));
-                (plan, seed, run)
-            });
-            let runs: Vec<_> = runs.collect();
-            for (plan, seed, run) in runs {
-                all.push((plan, seed, run.join().expect("the weeks pass")));
-            }
-        });
-    }
-    if each {
-        for (plan, seed, came) in &all {
-            println!("{plan:?} seed {seed}\n{}", came.text);
+    let from: u64 = after("--from").and_then(|a| a.parse().ok()).unwrap_or(1);
+    let one: Option<usize> = after("--home").and_then(|a| a.parse().ok());
+    let only = after("--only");
+    let plans: Vec<Plan> = (PLANS.into_iter())
+        .filter(|plan| {
+            let name = format!("{plan:?}");
+            (only.as_ref()).is_none_or(|only| only.split(',').any(|one| one == name))
+        })
+        .collect();
+    let mut runs: Vec<Run> = Vec::new();
+    for home in (0..4).filter(|home| one.is_none_or(|one| one == *home)) {
+        for &plan in &plans {
+            runs.extend((from..from + seeds).map(|seed| Run {
+                plan,
+                seed,
+                home,
+                strangers: is("--strangers"),
+                weeks,
+            }));
         }
     }
-    println!("after {weeks} weeks, {seeds} times each");
-    println!(
-        "{:28} money   home  mood skills   met friends warmth abroad  owes",
-        ""
-    );
-    for plan in PLANS {
-        let some: Vec<&Result> = (all.iter().filter(|(p, ..)| *p == plan))
-            .map(|(.., came)| came)
-            .collect();
-        for i in 0..some[0].homes.len() {
-            let mean = |what: &dyn Fn(&Came) -> i32| {
-                let sum: i32 = some.iter().map(|came| what(&came.homes[i])).sum();
-                f64::from(sum) / some.len() as f64
-            };
+    // Four at a time: others work on this computer as well.
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Result)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(&run) = runs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let at = runs.iter().position(|other| {
+                        (other.plan, other.seed, other.home) == (run.plan, run.seed, run.home)
+                    });
+                    let came = play(run);
+                    let mut done = done.lock().expect("nobody gave up");
+                    done.push((at.expect("it is one of them"), came));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("nobody gave up");
+    done.sort_by_key(|(at, _)| *at);
+    let all: Vec<(Run, Result)> = (done.into_iter())
+        .map(|(at, came)| (runs[at], came))
+        .collect();
+    if is("--each") {
+        for (run, came) in &all {
             println!(
-                "{:8} {:19} {:5.0} {:6.0} {:5.0} {:6.0} {:5.1} {:7.1} {:6.0} {:6.1} {:5.1}",
-                if i == 0 {
-                    format!("{plan:?}")
-                } else {
-                    String::new()
-                },
-                some[0].homes[i].name,
-                mean(&|c| c.money),
-                mean(&|c| c.worth),
-                mean(&|c| c.mood),
-                mean(&|c| c.skills),
-                mean(&|c| c.met),
-                mean(&|c| c.friends),
-                mean(&|c| c.warmth),
-                mean(&|c| c.abroad),
-                mean(&|c| c.owes),
+                "{:?} seed {} home {}\n{}",
+                run.plan, run.seed, run.home, came.text
             );
         }
-        let mut sums: BTreeMap<&str, u32> = BTreeMap::new();
-        for (what, n) in some.iter().flat_map(|came| &came.counts) {
-            *sums.entry(what).or_default() += n;
+    }
+    let habits: Vec<Plan> = HABITS.into_iter().filter(|p| plans.contains(p)).collect();
+    let more: Vec<Plan> = (habits.iter().copied())
+        .chain(plans.contains(&Plan::Mixes).then_some(Plan::Mixes))
+        .collect();
+    println!(
+        "after {weeks} weeks, seeds {from} to {}{}",
+        from + seeds - 1,
+        if is("--strangers") {
+            ", next to strangers"
+        } else {
+            ""
         }
-        let a_week = weeks as f64 * some.len() as f64;
-        let words: Vec<String> = (sums.iter())
-            .map(|(what, &n)| format!("{} {:.1}", what.trim(), f64::from(n) / a_week))
-            .collect();
-        println!("         a week: {}\n", words.join(", "));
+    );
+    for home in (0..4).filter(|home| one.is_none_or(|one| one == *home)) {
+        println!("\nhome {home}");
+        println!(
+            "{:9} wealth mood wishes friends skills | wages sales  food bills | time a day",
+            ""
+        );
+        for &plan in &plans {
+            let some: Vec<&Result> = (all.iter())
+                .filter(|(run, _)| run.plan == plan && run.home == home)
+                .map(|(_, came)| came)
+                .collect();
+            let n = some.len() as f64;
+            let mean = |what: &dyn Fn(&Mine) -> f64| {
+                some.iter().map(|came| what(&came.mine)).sum::<f64>() / n
+            };
+            let good = |i: usize| mean(&|mine| f64::from(mine.goods[i]));
+            let book = |i: usize| mean(&|mine| f64::from(mine.book[i]));
+            let mut times: Vec<&str> = Vec::new();
+            some.iter()
+                .for_each(|came| times.extend(came.mine.time.keys()));
+            times.sort_unstable();
+            times.dedup();
+            let times: Vec<String> = (times.iter())
+                .map(|what| {
+                    let hours = mean(&|mine| mine.time.get(what).copied().unwrap_or(0.0));
+                    format!("{what} {hours:.1}")
+                })
+                .collect();
+            println!(
+                "{:9} {:6.0} {:4.0} {:6.1} {:7.0} {:6.0} | {:5.0} {:5.0} {:5.0} {:5.0} | {}",
+                format!("{plan:?}"),
+                good(0),
+                good(1),
+                good(2),
+                good(3),
+                good(4),
+                book(0),
+                book(1),
+                book(2),
+                book(3),
+                times.join(", ")
+            );
+            if is("--counts") {
+                let mut sums: BTreeMap<&str, u32> = BTreeMap::new();
+                for (what, n) in some.iter().flat_map(|came| &came.counts) {
+                    *sums.entry(what).or_default() += n;
+                }
+                let words: Vec<String> = (sums.iter())
+                    .map(|(what, &k)| {
+                        format!("{} {:.1}", what.trim(), f64::from(k) / n / weeks as f64)
+                    })
+                    .collect();
+                println!("          a week: {}", words.join(", "));
+            }
+        }
+        if habits.len() > 1 {
+            compare(&all, &habits, Some(home));
+        }
+    }
+    if habits.len() > 1 && one.is_none() {
+        println!("\nthe habits among each other, all homes");
+        compare(&all, &habits, None);
+        println!("\nand with whoever mixes them");
+        compare(&all, &more, None);
     }
 }

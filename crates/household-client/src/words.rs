@@ -3,6 +3,7 @@
 
 use household_sim::catalogue::{Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
+use household_sim::evening::{Held, Thanks};
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
 use household_sim::music::PLEASES;
@@ -93,6 +94,11 @@ fn moment(what: Moment) -> &'static str {
         Moment::Overrun => "would rather have had their peace",
         Moment::Valued => "has something of theirs next door",
         Moment::FriendNearby => "has a friend close by",
+        Moment::GoodEvening => "had a good evening with guests",
+        Moment::GoodDay => "had a good day at work",
+        Moment::NoEveningOff => "would like an evening without guests",
+        Moment::Better => "has become better at something",
+        Moment::Helped => "was done a good turn by a guest",
         Moment::Heard => "was listened to",
         Moment::Harvested => "brought in a harvest",
         Moment::CastOut => "was cast out",
@@ -200,7 +206,9 @@ pub fn wish_needs(world: &World, id: PersonId, person: &Person) -> String {
             }
         }
         Wish::Table => format!("{has} of {DINNERS}: all in one room, quality {GOOD}"),
-        Wish::Guests => format!("{has} of {EVENINGS}: a guest at the table, quality {GOOD}"),
+        Wish::Guests => format!(
+            "{has} of {EVENINGS}: a guest at the table, quality {GOOD}, not two evenings running"
+        ),
         Wish::Hung => format!("{has} of {ABROAD} are next door, quality {GOOD} or more"),
         Wish::Friend(_) => format!("both think well of each other: {has} of {CLOSE}"),
     }
@@ -226,6 +234,8 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::GaveSomething => "gave them something",
         Deed::LentSomething => "lent them something",
         Deed::WantedMoney => "wanted money for it",
+        Deed::PutInAWord => "spoke for them at work",
+        Deed::WorkedTogether => "days at the same work",
         Deed::PlayedWell => "plays well for them",
         Deed::PlayedBadly => "practises in their ears",
         Deed::PlayedTogether => "played together",
@@ -279,6 +289,68 @@ pub fn closed(because: Closed) -> &'static str {
         Closed::Disliked => "they are not liked there",
         Closed::Full => "there are guests enough",
     }
+}
+
+/// What a guest will give back for a good evening, or has given.
+pub fn thanks(world: &World, thanks: Thanks, given: bool) -> String {
+    let name = |id: PersonId| world.person(id).map_or("somebody", |p| p.name.as_str());
+    match (thanks, given) {
+        (Thanks::Word { of, by, .. }, false) => {
+            format!("may speak for {} at work: +{by}", name(of))
+        }
+        (Thanks::Word { of, by, .. }, true) => format!("spoke for {} at work: +{by}", name(of)),
+        (Thanks::Lesson { to, skill: what }, given) => format!(
+            "{} {} something about {}",
+            if given { "showed" } else { "can show" },
+            name(to),
+            skill(what).to_lowercase()
+        ),
+        (Thanks::Share { worth }, false) => format!("brings ${worth} worth along"),
+        (Thanks::Share { worth }, true) => format!("brought ${worth} worth along"),
+    }
+}
+
+/// What a dinner for guests will be like: "plain to very good".
+pub fn dinner((least, most): (i32, i32)) -> String {
+    let (least, most) = (quality(least), quality(most));
+    if least == most {
+        least.into()
+    } else {
+        format!("{least} to {most}")
+    }
+}
+
+/// How an evening was for a guest.
+pub fn went(went: i8) -> &'static str {
+    match went {
+        4.. => "after a very good time",
+        1..4 => "content",
+        -1..1 => "neither glad nor sorry",
+        _ => "disappointed",
+    }
+}
+
+/// What the last evening with guests cost and brought, in a few parts of a sentence.
+pub fn evening(world: &World, held: &Held) -> Vec<String> {
+    let food = match held.quality {
+        0 => "nothing cooked for them".to_owned(),
+        good => format!("${} for a {} dinner", held.food, quality(i32::from(good))),
+    };
+    let guests = match held.sat.len() {
+        1 => "one guest".to_owned(),
+        many => format!("{many} guests"),
+    };
+    let mut all = vec![format!("{guests}, {food}")];
+    for sat in &held.sat {
+        let name = world
+            .person(sat.who)
+            .map_or("somebody", |p| p.name.as_str());
+        all.push(match sat.thanks {
+            Some(given) => format!("{name} {}", thanks(world, given, true)),
+            None => format!("{name} left {}", went(sat.went)),
+        });
+    }
+    all
 }
 
 /// A step as a day and a time: "Tuesday 18:30".

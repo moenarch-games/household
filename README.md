@@ -15,10 +15,11 @@ Three things are meant to set it apart, in the owner's words: you "can do more c
 
 ## Status
 
-Five milestones so far: *A day at home* (one home and its three people through days and nights),
+Six milestones so far: *A day at home* (one home and its three people through days and nights),
 *Lives that go somewhere* (what the days add up to over weeks), *Neighbours* (a street of four
 homes whose people have to do with each other), *Things they make together* (a garden, music and a
-workshop) and *Whom they belong to* (circles, house rules and what the others think).
+workshop), *Whom they belong to* (circles, house rules and what the others think) and *Ways to live*
+(what having people over brings, and no way of living that suits everybody).
 
 - **They live by themselves.** Ines, Teo and Marlo cook, eat, sleep, wash, read, watch, talk, quarrel
   and go to work, by their needs, their traits and how they get on. What they do, why, what comes next
@@ -57,6 +58,11 @@ workshop) and *Whom they belong to* (circles, house rules and what the others th
   look or not. People drop in on each other when they are lonely, bored or curious. You say whom your
   household lets in unasked, send somebody over, or ask somebody for the evening and have dinner ready:
   it costs you food and time, and a dinner brings everybody at the table closer.
+- **Guests give something back** when the evening was good: a word where they work, if one of you is
+  in the same line; something they know, if one of you is striving to learn it; or else something
+  towards the dinner. The game says what an evening will cost and what each guest may bring before
+  you ask, and what it did cost and bring once they have gone. Having the same people in every night
+  brings little, so it matters who lives next door and who of yours is at home.
 - **Households owe each other.** Whoever only ever visits is let in less and less until they ask
   somebody back. Guests may sit, eat, read, watch, talk and learn; beds, kitchen and shower stay the
   hosts'.

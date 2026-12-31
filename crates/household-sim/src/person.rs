@@ -182,6 +182,16 @@ pub enum Moment {
     Valued,
     /// They are close to somebody in another home.
     FriendNearby,
+    /// They asked somebody over, and it was a good evening.
+    GoodEvening,
+    /// Everything spoke for them on a day at work.
+    GoodDay,
+    /// Guests again, the evening after others, for somebody who would like a quiet one.
+    NoEveningOff,
+    /// They have become a good deal better at something.
+    Better,
+    /// Somebody put in a word for them or showed them something, in return for an evening.
+    Helped,
     /// Somebody sat down to hear them play.
     Heard,
     /// They brought in what they had grown.
@@ -227,8 +237,13 @@ impl Moment {
             Self::PoorVisit => (-5, 10),
             Self::HadGuests => (5, 16),
             Self::Overrun => (-4, 8),
+            Self::NoEveningOff => (-6, 20),
             Self::Valued => (6, 24),
             Self::FriendNearby => (4, 25),
+            Self::GoodEvening => (4, 26),
+            Self::Helped => (2, 12),
+            Self::Better => (7, 40),
+            Self::GoodDay => (10, 20),
             Self::Heard => (7, 12),
             Self::Harvested => (6, 14),
             Self::CastOut => (-14, 96),
@@ -349,6 +364,10 @@ pub enum Deed {
     LentSomething,
     /// Asked money of them for something they made.
     WantedMoney,
+    /// Spoke well of them where both work.
+    PutInAWord,
+    /// Was at the same work that day.
+    WorkedTogether,
     /// Made music it was good to listen to.
     PlayedWell,
     /// Practised where they had to hear it.
@@ -375,6 +394,8 @@ impl Deed {
                 | Self::CameOver
                 | Self::GaveSomething
                 | Self::LentSomething
+                | Self::PutInAWord
+                | Self::WorkedTogether
                 | Self::PlayedWell
                 | Self::PlayedTogether
                 | Self::MetInCircle

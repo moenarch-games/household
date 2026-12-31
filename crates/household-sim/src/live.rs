@@ -13,7 +13,7 @@ use crate::person::{
 };
 use crate::plan::CROWDED;
 use crate::task::{Activity, Errand, Setback, Spotted, Step, Task, Why};
-use crate::work::Job;
+use crate::work::{Hours, Job};
 use crate::world::{Event, World};
 
 /// Millimetres somebody walks in a step.
@@ -208,6 +208,7 @@ impl World {
         let errand = person.queue.first().and_then(Task::acting).copied();
         let sits = errand.is_some_and(|errand| settled(&errand));
         let with = !out && !asleep && self.has_company(person);
+        let able = out && person.job.as_ref().is_some_and(Job::is_able);
         for (need, percent) in WEARS {
             let traits = person.traits.iter().map(|t| t.wears(need));
             let mut wears = traits.fold(percent * 100, |all, by| all * by / 100);
@@ -219,6 +220,8 @@ impl World {
                 // Colleagues are company; others in the room keep one from being lonely, no more.
                 Need::Company if out => -400,
                 Need::Company if with => 0,
+                // Whoever is good at what they do there is not bored by it.
+                Need::Fun if able => 0,
                 // There is a canteen and a washroom at work.
                 Need::Food | Need::Toilet | Need::Fun if out => wears / 2,
                 _ => wears,
@@ -424,7 +427,10 @@ impl World {
         person.at = Whereabouts::Lot(home);
         person.spot = gate;
         person.facing = (0, -1000);
-        for (need, least) in [(Need::Food, 40), (Need::Toilet, 45)] {
+        // Whoever stays into the evening has had supper there as well.
+        let long = (person.job.as_ref()).is_some_and(|job| job.hours == Hours::Long);
+        let least = if long { (72, 65) } else { (40, 45) };
+        for (need, least) in [(Need::Food, least.0), (Need::Toilet, least.1)] {
             if person.needs.of(need) < least {
                 person.needs.set(need, least);
             }
@@ -434,6 +440,7 @@ impl World {
             person.feel(Moment::Paid, None, self.state.step);
             self.tell(Event::Paid { person: id, amount });
             self.learn_at_work(id, person);
+            self.know_from_work(person);
             self.count_day(id, person);
         }
         self.tell(Event::CameHome(id));

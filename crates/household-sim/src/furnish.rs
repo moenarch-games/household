@@ -7,6 +7,7 @@ use crate::generate::find_place;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, LotId};
 use crate::person::DAY;
+use crate::survey::Trouble;
 use crate::world::{Event, World};
 
 /// What a household keeps in the purse besides what the bills will take.
@@ -29,7 +30,14 @@ impl World {
         let home = self.state.households.get(&household)?;
         // What the bills will take is put by as the week goes on.
         let days = (self.state.step / DAY % 7) as i32 + 1;
-        let spare = home.money - self.weekly_bills(household) * days / 7 - KEEPS_BACK;
+        // But nobody is left on the floor for the bills.
+        let is_short = |trouble: &Trouble| matches!(trouble, Trouble::Beds(_));
+        let put_by = if self.troubles(lot).iter().any(is_short) {
+            0
+        } else {
+            self.weekly_bills(household) * days / 7
+        };
+        let spare = home.money - put_by - KEEPS_BACK;
         if home.owed > 0 || spare <= 0 {
             return None;
         }
@@ -77,7 +85,8 @@ impl World {
     fn use_of(&self, household: HouseholdId, lot: LotId, kind: &Kind) -> i32 {
         let Some(home) = self.lot(lot) else { return 0 };
         let furniture = || home.furniture(self.catalogue()).map(|(_, _, kind)| kind);
-        let people = self.members(household).count();
+        // A child who is on the way will need a bed too.
+        let people = self.members(household).count() + self.waits_for(household);
         let amused = furniture().any(|k| k.serves(Service::Books) || k.serves(Service::Show));
         let mut most = 0;
         for offer in &kind.offers {

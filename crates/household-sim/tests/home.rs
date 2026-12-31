@@ -386,7 +386,7 @@ fn a_home_moves_into_another_world() {
     assert_eq!((&read.album, read.returned.len()), (&album, 0));
     // Next door to the one it came from.
     let (second, theirs) = world.settle_home(read, (20_000, 0));
-    assert_eq!(world.members(second).count(), 3);
+    assert_eq!(world.members(second).count(), 4);
     let known = world.members(second).flat_map(|(_, p)| p.feelings.keys());
     assert!(
         known

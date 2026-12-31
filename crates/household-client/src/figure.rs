@@ -25,6 +25,8 @@ pub struct Pose {
     /// The height of the seat or the bed.
     pub height: f32,
     pub prop: Option<&'static str>,
+    /// How large they are, a grown-up being 1.
+    pub size: f32,
 }
 
 /// See the module.
@@ -183,7 +185,11 @@ impl Figure {
         };
         self.time += seconds * pace;
         self.fade = (self.fade - seconds / BLEND * quick.sqrt()).max(0.0);
-        let place = Mat4::from_rotation_translation(Quat::from_rotation_y(self.shown.yaw), at);
+        let place = Mat4::from_scale_rotation_translation(
+            Vec3::splat(self.shown.size),
+            Quat::from_rotation_y(self.shown.yaw),
+            at,
+        );
         if self.skin.is_some() {
             self.pose_skin(world, models);
             for part in &mut self.parts {
@@ -213,14 +219,18 @@ impl Figure {
         // Seats and beds differ in height; the clips are for one.
         let lift = match self.shown.posture {
             Posture::Stand => 0.0,
-            Posture::Sit => self.shown.height - SEAT,
+            Posture::Sit => self.shown.height - SEAT * self.shown.size,
             Posture::Lie => self.shown.height,
         };
         let lift = if self.shown.movement == Movement::SleepOnFloor {
-            0.03
+            0.03 / self.shown.size
         } else {
-            lift
+            lift / self.shown.size
         };
+        // A child is a smaller body with a larger head.
+        if let Some(head) = skeleton.joint("Head").filter(|_| self.shown.size < 1.0) {
+            self.pose[head].scale *= 1.0 + (1.0 - self.shown.size) * 0.75;
+        }
         if let Some(root) = self.pose.first_mut() {
             root.translation.y += lift;
         }

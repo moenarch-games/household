@@ -3,6 +3,7 @@
 //! enough bad ones a step down, and at last out.
 
 use crate::catalogue::{Need, Skill};
+use crate::family::SCHOOL;
 use crate::person::{DAY, Deed, Moment, Person, PersonId};
 use crate::world::{Event, Refusal, World};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,8 @@ pub enum Line {
     Joinery,
     Concerts,
     Nursery,
+    /// Where children go. It asks for nothing and pays nothing.
+    School,
 }
 
 /// How much of the day goes to work.
@@ -58,6 +61,7 @@ const LEARNS: [i32; 3] = [35, 60, 90];
 const GOOD_DAY: i16 = 5;
 
 impl Line {
+    /// What the grown-up can choose from.
     pub const ALL: [Self; 7] = [
         Self::Archive,
         Self::Kitchen,
@@ -98,6 +102,7 @@ impl Line {
                 "Senior gardener",
                 "Head of the nursery",
             ],
+            Self::School => ["Pupil"; GRADES],
         }
     }
 
@@ -112,6 +117,7 @@ impl Line {
             Self::Joinery => [11, 15, 19, 26],
             Self::Concerts => [10, 14, 20, 30],
             Self::Nursery => [11, 14, 18, 25],
+            Self::School => [0; GRADES],
         }
     }
 
@@ -126,6 +132,7 @@ impl Line {
             Self::Joinery => Some(Skill::Woodwork),
             Self::Concerts => Some(Skill::Music),
             Self::Nursery => Some(Skill::Gardening),
+            Self::School => None,
         }
     }
 
@@ -148,6 +155,7 @@ impl Line {
             Self::Joinery => (WEEK, 9 * 60, 16 * 60),
             Self::Concerts => (LATE, 13 * 60, 19 * 60),
             Self::Nursery => (WEEK, 8 * 60, 15 * 60),
+            Self::School => (WEEK, 8 * 60, 13 * 60),
         }
     }
 }
@@ -242,17 +250,27 @@ impl Job {
         self.wage() * self.days.iter().filter(|day| **day).count() as i32
     }
 
-    /// The skill the next step asks for, and how much of it. None at the top.
+    /// Whether it is a child's, who neither gets on there nor is sent away.
+    #[must_use]
+    pub fn is_school(&self) -> bool {
+        self.line == Line::School
+    }
+
+    /// The skill the next step asks for, and how much of it. None at the top, and none at school.
     #[must_use]
     pub fn next(&self) -> Option<(Option<Skill>, i32)> {
         let grade = self.grade + 1;
-        (usize::from(grade) < GRADES).then(|| (self.line.skill(), self.line.asks(grade)))
+        (usize::from(grade) < GRADES && !self.is_school())
+            .then(|| (self.line.skill(), self.line.asks(grade)))
     }
 }
 
 impl World {
     /// Whether somebody would be taken on.
     pub fn may_take(&self, person: &Person, line: Line) -> Result<(), Refusal> {
+        if person.is_child() {
+            return Err(Refusal::TooYoung);
+        }
         if person.job.as_ref().is_some_and(|job| job.line == line) {
             return Err(Refusal::NotPossible);
         }
@@ -281,6 +299,9 @@ impl World {
         let person = self.state.people.get_mut(&id).ok_or(Refusal::Unknown)?;
         if person.lot().is_none() {
             return Err(Refusal::NotPossible);
+        }
+        if person.is_child() {
+            return Err(Refusal::TooYoung);
         }
         person.job.take().ok_or(Refusal::NotPossible)?;
         self.drop_duty(id);
@@ -334,7 +355,7 @@ impl World {
             .as_ref()
             .and_then(Job::next)
             .is_some_and(|(skill, asks)| can(person, skill, asks));
-        let Some(job) = &mut person.job else {
+        let Some(job) = person.job.as_mut().filter(|job| !job.is_school()) else {
             return;
         };
         let sum: i16 = job.marks.iter().map(|&(_, by)| i16::from(by)).sum();
@@ -369,8 +390,12 @@ impl World {
         self.count_day(id, person);
     }
 
-    /// What a day at work teaches.
+    /// What a day at work or at school teaches.
     pub(crate) fn learn_at_work(&mut self, id: PersonId, person: &mut Person) {
+        if person.is_child() {
+            self.practise(id, person, SCHOOL.0, SCHOOL.1);
+            return;
+        }
         let Some(job) = &person.job else { return };
         let minutes = LEARNS[job.hours as usize];
         if let Some(skill) = job.line.skill() {

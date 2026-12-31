@@ -3,6 +3,7 @@
 use crate::words;
 use household_sim::catalogue::{Kind, Service, Skill, Tends};
 use household_sim::circle::Circle;
+use household_sim::family::{Kin, WAITS};
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId, ObjectId, Switch, ThingId, ThingKind};
 use household_sim::pass::Terms;
@@ -166,6 +167,10 @@ pub fn work(sim: &World, id: PersonId) -> Vec<Offered> {
     let Some(person) = sim.person(id) else {
         return all;
     };
+    // School is not chosen.
+    if person.is_child() {
+        return all;
+    }
     if let Some(job) = &person.job {
         for hours in Hours::ALL.into_iter().filter(|&hours| hours != job.hours) {
             let mut then = job.clone();
@@ -236,6 +241,33 @@ fn ask_over(sim: &World, by: PersonId, guest: PersonId) -> Offered {
     };
     let ask = Command::Ask { by, guest };
     (format!("Ask {name} over"), note, Deed::Ask(ask))
+}
+
+/// Who would move if two married.
+fn wedding(sim: &World, by: Option<PersonId>, with: PersonId) -> String {
+    let of = |id: PersonId| Some((id, sim.person(id)?));
+    let both = by.and_then(of).zip(of(with));
+    let moves = both.and_then(|(one, other)| sim.may_marry(one, other).ok()?);
+    let mover = moves.and_then(|id| Some((id, &sim.person(id)?.name)));
+    match mover {
+        Some((id, name)) if Some(id) == by => format!("{name} moves out, to their home"),
+        Some((_, name)) => format!("{name} moves in with you"),
+        None => "for good, if it goes well".into(),
+    }
+}
+
+/// Having a child with whom somebody is married to.
+fn child(sim: &World, by: PersonId, with: PersonId) -> Option<Offered> {
+    let note = match sim.may_have_child(by) {
+        Ok(other) if other == with => {
+            format!("born or adopted; comes in {WAITS} days, old enough for school")
+        }
+        Err(because @ (Refusal::Unwilling | Refusal::TooMany)) => because.to_string(),
+        _ => return None,
+    };
+    let spouse = sim.person(by)?.kin.get(&with) == Some(&Kin::Spouse);
+    let ask = Deed::Ask(Command::HaveChild(by));
+    spouse.then(|| ("Have a child together".into(), note, ask))
 }
 
 /// Who of a household could be asked over, and by whom: the selected one, or else whoever of the
@@ -411,6 +443,8 @@ pub fn choices(
                     Manner::Quarrel => "about what is wrong between them",
                     Manner::Teach => lesson(sim, person, Some(with)),
                     Manner::Learn => lesson(sim, Some(with), person),
+                    Manner::Court => "then they are a couple",
+                    Manner::Propose => &wedding(sim, person, with),
                 };
                 tell(
                     words::manner(manner),
@@ -429,7 +463,10 @@ pub fn choices(
     all.retain(|(_, _, deed)| match deed {
         // What only the other's liking stands in the way of is shown, and refused with the reason.
         Deed::Tell(what) => there.is_some_and(|person| {
-            matches!(sim.can(person, what), Ok(()) | Err(Refusal::Unwilling))
+            matches!(
+                sim.can(person, what),
+                Ok(()) | Err(Refusal::Unwilling | Refusal::TooMany | Refusal::NeededAtHome)
+            )
         }),
         _ => true,
     });
@@ -451,6 +488,7 @@ pub fn choices(
     if let Hit::Person(id) = hit {
         let theirs = sim.person(id).map(|p| p.household);
         if theirs == Some(ours) {
+            all.extend(person.and_then(|by| child(sim, by, id)));
             all.push(("See how they are".into(), String::new(), Deed::Select(id)));
         } else {
             let by = person.filter(|&by| sim.person(by).is_some_and(|p| p.lot().is_some()));

@@ -44,7 +44,9 @@ impl World {
     #[must_use]
     pub fn is_bedtime(&self, person: &Person) -> bool {
         let early = person.job.as_ref().is_some_and(|job| job.from < 8 * 60);
-        let (from, to) = if person.is(Trait::NightOwl) && !early {
+        let (from, to) = if person.is_child() {
+            crate::family::NIGHT
+        } else if person.is(Trait::NightOwl) && !early {
             (24 * 60 + 15, 8 * 60 + 15)
         } else if person.is(Trait::EarlyRiser) || early {
             (21 * 60 + 15, 5 * 60 + 15)
@@ -99,6 +101,7 @@ impl World {
                 if offer.verb.is_none()
                     || offer.tends.is_some()
                     || person.visit.is_some() && !Self::is_for_guests(offer)
+                    || offer.earns.is_some() && person.is_child()
                 {
                     continue;
                 }
@@ -118,6 +121,9 @@ impl World {
                 let Some(far) = self.distance(home, object, offer, reach) else {
                     continue;
                 };
+                if offer.asleep && !self.may_lie(person, home, object) {
+                    continue;
+                }
                 let mut idea = worth(value, minutes, far);
                 if offer.asleep {
                     let tired = person.needs.of(Need::Sleep);
@@ -133,7 +139,12 @@ impl World {
                     idea = idea * offer.quality / 100;
                     // One's own bed rather than another's.
                     let used = |(_, other): (PersonId, &Person)| other.bed == Some(object);
-                    if person.bed == Some(object) {
+                    let theirs = || {
+                        person
+                            .partner()
+                            .and_then(|(with, _)| self.person(with)?.bed)
+                    };
+                    if person.bed == Some(object) || theirs() == Some(object) {
                         idea = idea * 5 / 4;
                     } else if self.members(person.household).any(used) {
                         idea = idea * 3 / 4;
@@ -387,6 +398,7 @@ impl World {
             && !cooking
             && (lacks > 25 || company > 0)
             && !person.shuns(Shun::Service(Service::Hob), now)
+            && !person.is_child()
             && let (Ok((.., far)), Ok(_)) = (&store, self.serving(home, Service::Hob, None, reach))
         {
             // It feeds the others too.
@@ -497,6 +509,22 @@ impl World {
             } else {
                 manner
             };
+            // Whoever wishes for a family says so, but nobody who is played: that is the player's.
+            let hopes = |p: &Person| p.wish.is_some_and(|wished| wished.what == Wish::Family);
+            let (one, two) = ((id, person), (with, other));
+            let free = !self.is_played(person.household) && !self.is_played(other.household);
+            // Not on the day they have become a couple.
+            let news = person.felt.iter().any(|felt| felt.what == Moment::Family);
+            let manner = if free && !news && self.may_marry(one, two).is_ok() {
+                Manner::Propose
+            } else if free && (hopes(person) || hopes(other)) && self.may_court(one, two).is_ok() {
+                Manner::Court
+            } else {
+                manner
+            };
+            if matches!(manner, Manner::Propose | Manner::Court) {
+                value = value * 3 / 2 + 300;
+            }
             ideas.push(Idea {
                 what: Activity::Talk { with, manner },
                 why: Why::Needs(Need::Company),

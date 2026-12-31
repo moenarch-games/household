@@ -34,6 +34,9 @@ fn first_home() -> Home1 {
     let (ines, teo, marlo) = (named("Ines"), named("Teo"), named("Marlo"));
     let home = world.state.people[&ines].household;
     let lot = world.home_of(home).unwrap();
+    // The child would come by and join in.
+    let mika = named("Mika");
+    world.state.people.remove(&mika);
     for person in world.state.people.values_mut() {
         person.job = None;
     }
@@ -229,6 +232,8 @@ fn who_plays_well_is_listened_to() {
     };
     it.at_leisure();
     it.person(teo).train(Skill::Music, 80, 0);
+    // A night owl would go back to bed in the middle of it.
+    it.person(marlo).traits.clear();
     it.person(teo).wish = Some(Wished::new(Wish::Audience, 0));
     assert_eq!(
         it.tell(marlo, Activity::Listen { to: teo }),

@@ -1,4 +1,4 @@
-//! Whom somebody belongs to: those they live with first, then the circles they go to. There is no
+//! Whom somebody belongs to: their family and those they live with first, then the circles they go to. There is no
 //! score for it. How somebody stands is what the others think of them, and whoever keeps to what is
 //! expected is thought well of. To belong nowhere is like a slow hunger.
 
@@ -127,10 +127,21 @@ impl World {
         Self::regard(id, self.circle(circle))
     }
 
-    /// How somebody stands with those they live with.
+    /// How somebody stands with their family: their relatives, wherever they live, and those they
+    /// live with, who count half unless they are related.
     #[must_use]
-    pub fn standing_at_home(&self, id: PersonId, household: HouseholdId) -> Option<i32> {
-        Self::regard(id, self.members(household))
+    pub fn standing_with_family(&self, id: PersonId, person: &Person) -> Option<i32> {
+        let (mut sum, mut heads) = (0, 0);
+        for (other, them) in &self.state.people {
+            let weight = match person.kin.contains_key(other) {
+                _ if *other == id => 0,
+                true => 2,
+                false => i32::from(them.household == person.household),
+            };
+            sum += weight * them.liking(id);
+            heads += weight;
+        }
+        (heads > 0).then(|| sum / heads)
     }
 
     /// Whether a circle takes it seriously when somebody does not come: that is up to who is in it.
@@ -148,13 +159,14 @@ impl World {
         all.sum::<i32>() > 0
     }
 
-    /// How far somebody belongs, from 0 to 100: at home above all, then in their circles and with a
+    /// How far somebody belongs, from 0 to 100: in their family above all, then in their circles and with a
     /// close friend elsewhere.
     pub(crate) fn belonging(&self, id: PersonId, person: &Person) -> i16 {
         let value = |standing: i32| (45 + standing).clamp(0, 100);
         let mut all: Vec<(i32, i32)> = Vec::new();
-        let home = self.standing_at_home(id, person.household);
-        all.extend(home.map(|standing| (3, value(standing))));
+        let family = self.standing_with_family(id, person);
+        let weight = if person.kin.is_empty() { 3 } else { 4 };
+        all.extend(family.map(|standing| (weight, value(standing))));
         for &circle in &person.circles {
             // There are always some others there whom nobody here knows.
             all.push((2, self.standing(id, circle).map_or(50, value)));

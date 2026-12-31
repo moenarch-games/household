@@ -6,6 +6,7 @@ use crate::models::{End, Layer, Models, TALL};
 use crate::release::Release;
 use crate::shape::Shaper;
 use household_sim::catalogue::{Movement, Posture, Prop, Stands};
+use household_sim::family::CHILDHOOD;
 use household_sim::grid::{Along, Edge, Spot, Tile, Turn};
 use household_sim::grow::Ground;
 use household_sim::home::{At, Lot, LotId, ObjectId, ThingId, ThingKind, Wall};
@@ -954,6 +955,9 @@ fn pose(view: &View, id: PersonId, person: &Person) -> Pose {
         posture: Posture::Stand,
         height: 0.0,
         prop: person.hands.map(prop),
+        size: person.age.map_or(1.0, |age| {
+            0.64 + 0.36 * f32::from(age.min(CHILDHOOD)) / f32::from(CHILDHOOD)
+        }),
     };
     let talked_to = person
         .heeds

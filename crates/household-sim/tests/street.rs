@@ -4,7 +4,7 @@ use household_sim::build::Build;
 use household_sim::catalogue::{Need, Service};
 use household_sim::home::{HouseholdId, LotId, ObjectId};
 use household_sim::pass::{LENT, Terms};
-use household_sim::person::{DAY, Deed, HOUR, MINUTE, Needs, PersonId};
+use household_sim::person::{DAY, Deed, HOUR, MINUTE, Needs, PersonId, Whereabouts};
 use household_sim::save::Home;
 use household_sim::street::{ENOUGH, Welcome};
 use household_sim::task::{Activity, Manner};
@@ -220,7 +220,18 @@ fn a_door_can_stay_shut() {
     assert_eq!(it.ask(&Command::Door(Welcome::Nobody)), Ok(()));
     let juna = it.juna;
     let marlo = it.marlo;
-    it.person(marlo).like(juna, 90, 60);
+    // Her brother would let her in.
+    let teo = it.world.state.people[&juna]
+        .kin
+        .keys()
+        .next()
+        .copied()
+        .unwrap();
+    it.person(teo).like(juna, -40, 0);
+    let lot = it.lot;
+    let marlos = it.person(marlo);
+    (marlos.at, marlos.queue) = (Whereabouts::Lot(lot), Vec::new());
+    marlos.like(juna, 90, 60);
     let shut = |it: &Street| {
         it.world
             .door(it.home, juna, &it.world.state.people[&juna])

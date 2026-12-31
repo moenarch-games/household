@@ -7,6 +7,7 @@ use crate::catalogue::{Catalogue, Key, Skill};
 use crate::chance::{Chance, hash};
 use crate::circle::{Circle, Rule};
 use crate::evening::Held;
+use crate::family::Coming;
 use crate::grid::Tile;
 use crate::home::{HouseholdId, Lot, LotId, ObjectId, Switch, pairs};
 use crate::pass::{Offered, Terms};
@@ -97,6 +98,8 @@ pub struct Household {
     /// The motifs of what hangs here from other homes. They are not theirs to use.
     #[serde(with = "pairs")]
     pub shown: BTreeMap<PictureId, PictureMeta>,
+    /// A child they wait for.
+    pub coming: Option<Coming>,
     /// What others would let them have, for their player to answer.
     pub offers: Vec<Offered>,
     /// The last evening they had somebody over.
@@ -201,6 +204,8 @@ pub enum Command {
         person: PersonId,
         circle: Circle,
     },
+    /// Somebody and whom they are married to have a child, who comes in a few days.
+    HaveChild(PersonId),
     /// Takes what another household offers, or does not.
     Answer {
         object: ObjectId,
@@ -253,6 +258,10 @@ pub enum Refusal {
     NoRoom,
     /// A guest does not do that.
     OnlyHosts,
+    /// They are a child.
+    TooYoung,
+    /// Neither of two can leave their home, as nobody grown up would be left there.
+    NeededAtHome,
     /// The others of a circle do not want them.
     NotWelcome,
 }
@@ -284,6 +293,8 @@ impl fmt::Display for Refusal {
             Self::NoRoom => "there is no room left for it",
             Self::OnlyHosts => "a guest does not do that",
             Self::NotWelcome => "the others there do not want them",
+            Self::TooYoung => "they are too young for that",
+            Self::NeededAtHome => "neither can leave their home to nobody",
         })
     }
 }
@@ -377,6 +388,29 @@ pub enum Event {
         person: PersonId,
         circle: Circle,
     },
+    /// Two are a couple now.
+    Paired {
+        one: PersonId,
+        other: PersonId,
+    },
+    /// Two have married, and one of them moves in with the other, if they did not live together.
+    Married {
+        one: PersonId,
+        other: PersonId,
+        moves: Option<PersonId>,
+    },
+    /// Two are no couple any more.
+    Parted {
+        one: PersonId,
+        other: PersonId,
+    },
+    /// The child a household waited for is there.
+    ChildCame {
+        household: HouseholdId,
+        child: PersonId,
+    },
+    /// A child is grown up.
+    GrewUp(PersonId),
     /// A piece was taken for what the household owes.
     Taken {
         household: HouseholdId,
@@ -708,6 +742,9 @@ impl World {
             Command::Hours { person, hours } => {
                 self.may_direct(player, *person)?;
                 let person = self.state.people.get_mut(person).ok_or(Refusal::Unknown)?;
+                if person.is_child() {
+                    return Err(Refusal::TooYoung);
+                }
                 person.job.as_mut().ok_or(Refusal::NotPossible)?.hours = *hours;
                 Ok(())
             }
@@ -733,6 +770,10 @@ impl World {
             Command::Leave { person, circle } => {
                 self.may_direct(player, *person)?;
                 self.leave_circle(*person, *circle)
+            }
+            Command::HaveChild(person) => {
+                self.may_direct(player, *person)?;
+                self.have_child(*person)
             }
             Command::Ask { by, guest } => {
                 self.may_direct(player, *by)?;
@@ -803,10 +844,14 @@ impl World {
                 if guest && !Self::is_for_guests(offer) {
                     return Err(Refusal::OnlyHosts);
                 }
+                if offer.earns.is_some() && person.is_child() {
+                    return Err(Refusal::TooYoung);
+                }
                 if offer.tends.is_some_and(|work| !it.wants(kind, work)) {
                     return Err(Refusal::NotPossible);
                 }
             }
+            Activity::Cook { .. } if person.is_child() => return Err(Refusal::TooYoung),
             Activity::Cook { hob: object } | Activity::Snack { store: object } => {
                 if guest {
                     return Err(Refusal::OnlyHosts);
@@ -824,6 +869,9 @@ impl World {
                 match manner {
                     Manner::Teach => self.may_teach(id, person, with, other)?,
                     Manner::Learn => self.may_teach(with, other, id, person)?,
+                    Manner::Court | Manner::Propose => {
+                        self.would_agree((id, person), (with, other), manner)?;
+                    }
                     _ => {}
                 }
             }
@@ -977,6 +1025,7 @@ impl World {
         self.state.step += 1;
         if self.state.step.is_multiple_of(HOUR) {
             self.hour_of_money();
+            self.hour_of_families();
             self.hour_of_street();
             self.hour_of_growth();
         }

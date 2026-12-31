@@ -24,15 +24,21 @@ pub enum Manner {
     Teach,
     /// Has it shown by them.
     Learn,
+    /// Tells them what they mean to them: from then on they are a couple.
+    Court,
+    /// Asks them to marry.
+    Propose,
 }
 
 impl Manner {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Chat,
         Self::Joke,
         Self::Listen,
         Self::Teach,
         Self::Learn,
+        Self::Court,
+        Self::Propose,
         Self::Quarrel,
     ];
 }

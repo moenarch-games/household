@@ -6,6 +6,7 @@
 
 use crate::build::fits;
 use crate::catalogue::{Catalogue, Need, plain};
+use crate::family::{MOST_AT_HOME, WAITS};
 use crate::grid::{Spot, TILE};
 use crate::grow::{Crop, LARDER, RIPE, WATERED, WITHERS};
 use crate::home::{At, HouseholdId, Lot, LotId, ObjectId, ThingId, ThingKind, pairs};
@@ -14,7 +15,7 @@ use crate::picture::{Album, PictureId, PictureMeta};
 use crate::purse::{Fare, Week};
 use crate::street::Welcome;
 use crate::wish::{REMEMBERED, Wish, Wished};
-use crate::work::GRADES;
+use crate::work::{GRADES, Job};
 use crate::world::{Household, QUEUE, State, World};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -26,7 +27,7 @@ use std::sync::Arc;
 pub const HOME_FORMAT: &str = "household-home";
 pub const WORLD_FORMAT: &str = "household-world";
 /// The version this game writes, and the only one it reads: raise it when the state changes.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// The longest file that is looked at.
 pub const LONGEST: usize = 8 << 20;
 
@@ -37,7 +38,7 @@ mod limits {
     pub const LOT: std::ops::RangeInclusive<i16> = 6..=48;
     pub const OBJECTS: usize = 600;
     pub const THINGS: usize = 400;
-    pub const PEOPLE: usize = 8;
+    pub const PEOPLE: usize = super::MOST_AT_HOME;
     pub const LOTS: usize = 64;
     pub const MONEY: i32 = 100_000_000;
     pub const NAME: usize = 40;
@@ -148,6 +149,10 @@ fn sound_household(it: &Household) -> Result<(), String> {
     ensure(it.weeks.iter().all(week), "the household's book")?;
     ensure((0..=100).contains(&it.eager), "what pictures fetch")?;
     ensure((0..=LARDER).contains(&it.larder), "the larder")?;
+    let days = it
+        .coming
+        .is_none_or(|coming| (1..=WAITS).contains(&coming.days));
+    ensure(days, "a child to come")?;
     ensure(
         it.pictures.len() <= crate::picture::MOST,
         "too many pictures",
@@ -272,11 +277,27 @@ fn sound_person(it: &Person, lot: &Lot) -> Result<(), String> {
     });
     ensure(job, "somebody's work")?;
     ensure((0..=100).contains(&it.belongs), "where somebody belongs")?;
+    let pupil = it.job.as_ref().is_some_and(Job::is_school);
+    let grown = it.job.is_some() && !pupil;
+    ensure(if it.is_child() { !grown } else { !pupil }, "a child")?;
     let wished = it.wish.is_none_or(|w: Wished| {
         (0..=100).contains(&w.best) && w.moved < 1 << 40 && w.since < 1 << 40
     });
     let met = it.met.len() <= REMEMBERED;
     ensure(wished && met, "what somebody wishes for")
+}
+
+/// Whether relatives agree on what they are to each other, and only the grown-up are a couple.
+fn sound_kin(people: &BTreeMap<PersonId, Person>) -> Result<(), String> {
+    let sound = people.iter().all(|(id, person)| {
+        let couples = person.kin.values().filter(|kin| kin.is_couple()).count();
+        let kin = person.kin.iter().all(|(other, kin)| {
+            let back = people.get(other).and_then(|other| other.kin.get(id));
+            other != id && back == Some(&kin.back())
+        });
+        kin && couples <= usize::from(!person.is_child())
+    });
+    ensure(sound, "who is related to whom")
 }
 
 /// Takes out what the catalogue does not have and what cannot be where it is. Returns what that
@@ -372,6 +393,7 @@ impl World {
                 "a household is missing",
             )?;
         }
+        sound_kin(&state.people)?;
         for lot in state.lots.values_mut() {
             sound_lot(lot)?;
             let (worth, _) = mend(lot, &catalogue);
@@ -463,6 +485,8 @@ impl World {
                     .into_iter()
                     .map(|(id, f)| (PersonId(new(id.0)), f))
                     .collect();
+                let kin = std::mem::take(&mut person.kin).into_iter();
+                person.kin = kin.map(|(id, kin)| (PersonId(new(id.0)), kin)).collect();
                 person.bed = person.bed.map(|bed| ObjectId(new(bed.0)));
                 for met in &mut person.met {
                     if let Wish::Friend(other) = &mut met.what {
@@ -482,9 +506,12 @@ impl World {
                 (PersonId(new(id.0)), person)
             })
             .collect();
+        let mut theirs = home.household;
+        if let Some(coming) = &mut theirs.coming {
+            coming.parents = coming.parents.map(|id| PersonId(new(id.0)));
+        }
         self.state.next = top;
         let household = HouseholdId(self.number());
-        let mut theirs = home.household;
         theirs.since = (theirs.owed > 0).then_some(day);
         // Those who sat there live elsewhere.
         theirs.held = None;
@@ -550,6 +577,7 @@ impl World {
             welcome: Welcome::default(),
             favours: BTreeMap::new(),
             shown: BTreeMap::new(),
+            coming: None,
             offers: Vec::new(),
             held: None,
         };
@@ -585,6 +613,7 @@ impl Home {
             (1..=limits::PEOPLE).contains(&people.len()),
             "how many people there are",
         )?;
+        ensure(people.values().any(|p| !p.is_child()), "nobody is grown up")?;
         let small = |id: u32| id < 1 << 28;
         let ids = (lot.objects.keys().map(|id| id.0))
             .chain(lot.things.keys().map(|id| id.0))
@@ -619,6 +648,10 @@ impl Home {
         household.shown.retain(|id, _| album.contains_key(id));
         (household.favours, household.offers) = (BTreeMap::new(), Vec::new());
         lot.objects.retain(|_, object| object.loan.is_none());
+        household.coming = household.coming.filter(|coming| {
+            let is_here = |id: &PersonId| people.contains_key(id);
+            coming.parents.iter().all(is_here)
+        });
         let here: Vec<PersonId> = people.keys().copied().collect();
         for person in people.values_mut() {
             sound_person(person, &lot)?;
@@ -627,10 +660,12 @@ impl Home {
             (person.visit, person.asked) = (None, None);
             (person.shuns, person.felt, person.thought) = (Vec::new(), Vec::new(), 0);
             person.feelings.retain(|id, _| here.contains(id));
+            person.kin.retain(|id, _| here.contains(id));
             person.wish = person
                 .wish
                 .filter(|w| !matches!(w.what, Wish::Friend(other) if !here.contains(&other)));
         }
+        sound_kin(&people)?;
         lot.things
             .retain(|_, thing| !matches!(thing.at, At::Hands(_)));
         for thing in lot.things.values_mut() {

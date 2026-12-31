@@ -143,7 +143,12 @@ fn hour(world: &mut World, plan: Plan, ids: &[PersonId]) {
             Plan::Idle => at(world, id, "television", 0),
             Plan::Earn => at(world, id, "easel", 0),
             Plan::Practice => {
-                let skill = [Skill::Learning, Skill::Cooking, Skill::Painting][i];
+                let skill = [
+                    Skill::Learning,
+                    Skill::Cooking,
+                    Skill::Painting,
+                    Skill::Music,
+                ][i];
                 practise(world, id, skill, false);
             }
             Plan::Together if hour == 17 => {
@@ -187,7 +192,7 @@ fn follow(world: &mut World, id: PersonId, ids: &[PersonId]) {
         }
         // A room is built, not told; here only when there is money to spare. And this home stands
         // alone: `--example street` has the neighbours.
-        Wish::Room | Wish::Guests | Wish::Hung | Wish::Belong(_) | Wish::Regard => {
+        Wish::Room | Wish::Family | Wish::Guests | Wish::Hung | Wish::Belong(_) | Wish::Regard => {
             let _ = ids;
         }
     }
@@ -252,7 +257,7 @@ fn play(plan: Plan, seed: u64, weeks: u64) -> Came {
             })
             .collect();
         (came.money, came.worth) = (home.money - home.owed, lot.worth());
-        came.mood = mood / (7 * 24 * 3);
+        came.mood = mood / (7 * 24 * ids.len() as i32);
         came.met = world.state.people.values().map(|p| p.met.len()).sum();
         came.line += &format!(
             "{plan:?} seed {seed} week {week}: money {}, mood {}, bills {}, wages {}, taken {taken}{}\n",

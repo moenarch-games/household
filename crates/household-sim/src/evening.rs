@@ -89,8 +89,9 @@ impl World {
         let hob = hobs
             .filter_map(|(_, _, kind)| Some(kind.offer_of(Service::Hob)?.1.quality))
             .max();
-        let cook = (self.members(host)).map(|(_, p)| p.skill(Skill::Cooking));
-        let good = Self::dinner(cook.max()?, hob?, fare);
+        let cooks = self.members(host).filter(|(_, p)| !p.is_child());
+        let best = cooks.map(|(_, p)| p.skill(Skill::Cooking)).max();
+        let good = Self::dinner(best?, hob?, fare);
         let ours: Vec<PersonId> = self.members(host).map(|(id, _)| id).collect();
         Some(Likely {
             costs: GUEST_SHARE * fare.portion(),
@@ -118,8 +119,8 @@ impl World {
             let told = ours().any(|(_, p)| has(p, deed));
             ours().filter(move |_| !told)
         };
-        // Somebody who has got on in the same work knows whom to speak to.
-        if let Some(theirs) = &guest.job {
+        // Somebody who has got on in the same work knows whom to speak to; a pupil does not.
+        if let Some(theirs) = guest.job.as_ref().filter(|job| !job.is_school()) {
             let helped = all(Deed::PutInAWord).filter_map(|(id, p)| {
                 let job = p.job.as_ref()?;
                 let same = job.line == theirs.line && job.grade <= theirs.grade;

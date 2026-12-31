@@ -15,13 +15,15 @@ Three things are meant to set it apart, in the owner's words: you "can do more c
 
 ## Status
 
-Six milestones so far: *A day at home* (one home and its three people through days and nights),
+Seven milestones so far: *A day at home* (one home and its three people through days and nights),
 *Lives that go somewhere* (what the days add up to over weeks), *Neighbours* (a street of four
 homes whose people have to do with each other), *Things they make together* (a garden, music and a
-workshop), *Whom they belong to* (circles, house rules and what the others think) and *Ways to live*
-(what having people over brings, and no way of living that suits everybody).
+workshop), *Whom they belong to* (circles, house rules and what the others think), *Families*
+(couples, relatives, and children who grow up) and *Ways to live* (what having people over brings, and
+no way of living that suits everybody).
 
-- **They live by themselves.** Ines, Teo and Marlo cook, eat, sleep, wash, read, watch, talk, quarrel
+- **They live by themselves.** Ines and Teo, their child Mika and Ines's brother Marlo cook, eat, sleep,
+  wash, read, watch, talk, quarrel
   and go to work, by their needs, their traits and how they get on. What they do, why, what comes next
   and what troubles them is always on screen.
 - **You take a hand.** Select somebody, click a thing, a person or the floor, and choose. It goes
@@ -41,12 +43,17 @@ workshop), *Whom they belong to* (circles, house rules and what the others think
   first, then in the circles they go to, the neighbours' round, a choir, a garden club, a football team.
   Whoever belongs nowhere sleeps badly and enjoys little. A circle meets once a week and counts on them;
   whoever stays away is talked about, and at last not wanted. There is always a way back.
+- **Families.** Two who are fond of each other become a couple, marry and move together, or part again.
+  A married couple can have a child, who goes to school, has to be cooked for, and is grown up after four
+  weeks, shaped by a parent and by the rules of the home. Relatives count wherever they live: Teo's sister
+  has the workshop next door. The grown-up do not age, and nobody dies.
 - **A home has rules**, if you want it to: quiet after ten, everybody to dinner, clear up. Most keep to
   them; a careless night owl does not, and feels it.
 - **Everybody wants something**: to be one of them, to be well thought of on the street, to be listened
   to when they play, good things of their own making around them, good dinners with everybody, a fine
-  room of their own, or to be close to somebody. Work and skill are ways to it and not the wish. It takes
-  weeks, and the wishes of three people under one roof get in each other's way. Whoever gets nowhere
+  room of their own, a family, or to be close to somebody. Work and skill are ways to it and not the wish.
+  It takes
+  weeks, and the wishes of a few people under one roof get in each other's way. Whoever gets nowhere
   loses heart; whoever gets there has it for good, and wants something else.
 - **Work has a course.** Seven lines of work ask for different skills. Who comes on time, rested, in
   good spirits and able gets on, earns more and is asked for more. You choose the line, and short,
@@ -89,7 +96,7 @@ no furniture of your own.
 | | |
 | --- | --- |
 | ![In the evening](docs/pictures/evening.jpg) In the evening | ![What Ines needs and what comes next](docs/pictures/queue.jpg) What somebody needs, and what they have been told |
-| ![Teo's life and work](docs/pictures/life.jpg) What Teo wants, how work goes, and what could change | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
+| ![Teo's life and work](docs/pictures/life.jpg) Teo at the table with Marlo and Mika: what he wants, how work goes, and who he is close to | ![The studio](docs/pictures/studio.jpg) A picture Marlo painted hangs over the bed |
 | ![The street](docs/pictures/street.jpg) Who lives next door, and what Marlo makes of them | ![The workshop](docs/pictures/next-door.jpg) A neighbour's home |
 | ![Teo plays and somebody listens](docs/pictures/music.jpg) Teo plays, and somebody sits down to listen | ![The vegetable bed](docs/pictures/garden.jpg) The vegetable bed before the house |
 | ![Drawing a wall](docs/pictures/build.jpg) Drawing a wall | ![A picture of one's own](docs/pictures/picture.jpg) A picture of one's own |
@@ -106,6 +113,7 @@ no furniture of your own.
 | *Their life* on a slip | their wish, work, how they stand at home and in their circles, skills, and who gets on with whom and why |
 | the money at the top | the household's book: wages, bills, debts, what is eaten, what is in the larder, and the house rules |
 | *Street* | who lives next door and what they think of you, who may come in unasked; ask somebody over, go over, look in; answer what is offered and fetch back what is lent |
+| whom somebody is fond of | with somebody of yours selected: say what they mean to them, ask them to marry, have a child together |
 | something they made | with somebody of yours selected: give, lend or sell it to a neighbour who is with you |
 | somebody who plays | with somebody of yours selected: sit down and listen |
 | a vegetable bed or an apple tree | how far it is; sow, water or pick |

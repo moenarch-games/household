@@ -1,10 +1,11 @@
 //! The home a new game starts in, built by the same rules as everything a player builds.
 
 use crate::build::Build;
-use crate::catalogue::{Catalogue, Key, Skill};
+use crate::catalogue::{Catalogue, Key, Service, Skill};
 use crate::circle::Circle;
+use crate::family::{Kin, child_look};
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
-use crate::home::{HouseholdId, Lot, LotId};
+use crate::home::{HouseholdId, Lot, LotId, ObjectId};
 use crate::person::{Look, Person, PersonId, Trait};
 use crate::save::Home;
 use crate::wish::{Wish, Wished};
@@ -98,7 +99,7 @@ pub fn look(body: &str, skin: [u8; 3], wears: &[(&str, [u8; 3])]) -> Look {
     }
 }
 
-/// The three who live in the first home.
+/// Those who live in the first home: a couple, their child, and the brother of one of them.
 fn people(household: HouseholdId) -> Vec<Person> {
     let mut ines = Person::new(
         "Ines",
@@ -157,7 +158,21 @@ fn people(household: HouseholdId) -> Vec<Person> {
     );
     marlo.train(Skill::Painting, 30, 0);
     marlo.wish = Some(Wished::new(Wish::Show, 0));
-    vec![ines, teo, marlo]
+    let mut mika = Person::new(
+        "Mika",
+        household,
+        child_look(
+            [188, 140, 110],
+            ("hair.curls", [62, 40, 32]),
+            [92, 148, 172],
+        ),
+        vec![Trait::Restless],
+    );
+    mika.age = Some(6);
+    mika.train(Skill::Learning, 8, 0);
+    mika.job = Some(Job::new(Line::School, 0));
+    mika.wish = Some(Wished::new(Wish::Table, 0));
+    vec![ines, teo, marlo, mika]
 }
 
 /// Walls, floors and furniture of the first home.
@@ -218,6 +233,7 @@ fn furnish(b: &mut Builder<'_>) -> Result<(), Refusal> {
         ("easel", 17, 4, south),
         ("bookshelf", 20, 4, south),
         ("lamp.floor", 23, 4, south),
+        ("bed.single", 18, 8, east),
         // The kitchen.
         ("fridge", 19, 10, south),
         ("counter", 20, 10, south),
@@ -254,7 +270,7 @@ fn furnish(b: &mut Builder<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A new game: one furnished home, the three who live in it, and a player who looks after them.
+/// A new game: one furnished home, the family who live in it, and a player who looks after them.
 ///
 /// # Panics
 ///
@@ -274,7 +290,7 @@ pub fn start(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
     };
     furnish(&mut builder).expect("the first home can be built");
     set_money(&mut world, household, MONEY);
-    let at = [(8, 12), (18, 14), (14, 13)];
+    let at = [(8, 12), (18, 14), (14, 13), (12, 15)];
     let mut ids: Vec<PersonId> = Vec::new();
     for (person, (x, y)) in people(household).into_iter().zip(at) {
         let id = world.add_person(person, lot);
@@ -283,7 +299,34 @@ pub fn start(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
         }
         ids.push(id);
     }
-    for (a, b, liking) in [(0, 1, 45), (0, 2, 20), (1, 2, 30)] {
+    for (a, b, kin) in [
+        (0, 1, Kin::Spouse),
+        (0, 2, Kin::Sibling),
+        (0, 3, Kin::Child),
+        (1, 3, Kin::Child),
+    ] {
+        world.relate(ids[a], ids[b], kin);
+    }
+    // Everybody has a bed of their own but the couple, who share one.
+    let beds: Vec<ObjectId> = world.lot(lot).map_or(Vec::new(), |lot| {
+        let all = lot.furniture(world.catalogue());
+        let beds =
+            all.filter(|(_, _, kind)| kind.serves(Service::Bed) && !kind.serves(Service::Seat));
+        beds.map(|(id, ..)| id).collect()
+    });
+    for (id, bed) in ids.iter().zip([0, 0, 1, 2]) {
+        if let Some(person) = world.state.people.get_mut(id) {
+            person.bed = beds.get(bed).copied();
+        }
+    }
+    for (a, b, liking) in [
+        (0, 1, 62),
+        (0, 2, 24),
+        (1, 2, 30),
+        (0, 3, 65),
+        (1, 3, 65),
+        (2, 3, 40),
+    ] {
         for (a, b) in [(ids[a], ids[b]), (ids[b], ids[a])] {
             if let Some(person) = world.state.people.get_mut(&a) {
                 person.like(b, liking, 60);
@@ -319,6 +362,19 @@ pub fn street(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
         let home = Home::read(text, world.catalogue()).expect("the game's own homes are sound");
         let at = world.next_plot(home.lot.size);
         world.settle_home(home, at);
+    }
+    // Teo has a sister in the workshop.
+    let named = |name: &str| {
+        let mut all = world.state.people.iter();
+        all.find(|(_, p)| p.name == name).map(|(&id, _)| id)
+    };
+    if let (Some(teo), Some(juna)) = (named("Teo"), named("Juna")) {
+        world.relate(teo, juna, Kin::Sibling);
+        for (a, b) in [(teo, juna), (juna, teo)] {
+            if let Some(person) = world.state.people.get_mut(&a) {
+                person.like(b, 30, 60);
+            }
+        }
     }
     world
 }

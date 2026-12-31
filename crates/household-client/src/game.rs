@@ -22,7 +22,7 @@ use hand::Hand;
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId};
 use household_sim::pass::Terms;
-use household_sim::person::PersonId;
+use household_sim::person::{Person, PersonId};
 use household_sim::picture::Album;
 use household_sim::save::Home;
 use household_sim::survey::Trouble;
@@ -444,7 +444,37 @@ impl Game {
             }
             Event::MissedWork(person) => {
                 let Some(name) = name(person) else { return };
-                (format!("{name} missed work"), true, "ui.refused")
+                let child = self.sim.person(person).is_some_and(Person::is_child);
+                let what = if child { "school" } else { "work" };
+                (format!("{name} missed {what}"), true, "ui.refused")
+            }
+            Event::Paired { one, other } => {
+                let words = format!("{} and {} are a couple", self.call(one), self.call(other));
+                return self.tell_of_family([one, other], words, false);
+            }
+            Event::Married { one, other, moves } => {
+                let mut words = format!("{} and {} have married", self.call(one), self.call(other));
+                if let Some(who) = moves {
+                    let home = self
+                        .sim
+                        .person(who)
+                        .map(|p| words::household(&self.sim, p.household));
+                    let home = home.unwrap_or_default();
+                    words = format!("{words}; {} moves to {home}", self.call(who));
+                }
+                return self.tell_of_family([one, other], words, false);
+            }
+            Event::Parted { one, other } => {
+                let words = format!("{} and {} have parted", self.call(one), self.call(other));
+                return self.tell_of_family([one, other], words, true);
+            }
+            Event::ChildCame { child, .. } => {
+                let words = format!("{} is here, a child of the family", self.call(child));
+                return self.tell_of_family([child, child], words, false);
+            }
+            Event::GrewUp(id) => {
+                let words = format!("{} is grown up", self.call(id));
+                return self.tell_of_family([id, id], words, false);
             }
             Event::Accident(person) => {
                 let Some(name) = name(person) else { return };
@@ -470,6 +500,28 @@ impl Game {
         self.note(words, bad);
         if !sound.is_empty() {
             self.cue(sound, None);
+        }
+    }
+
+    fn call(&self, id: PersonId) -> &str {
+        self.sim.person(id).map_or("Somebody", |p| p.name.as_str())
+    }
+
+    /// What happened in families: in the player's own, and with those their people are kin to.
+    fn tell_of_family(&mut self, who: [PersonId; 2], words: String, bad: bool) {
+        let ours = self.household();
+        let near = who
+            .iter()
+            .filter_map(|&id| self.sim.person(id))
+            .any(|person| {
+                let kin = person.kin.keys().filter_map(|&id| self.sim.person(id));
+                person.household == ours || kin.into_iter().any(|p| p.household == ours)
+            });
+        if near {
+            self.note(words, bad);
+            if !bad {
+                self.cue("money", None);
+            }
         }
     }
 
@@ -1142,7 +1194,10 @@ impl Game {
                 }
             }
             Some(Deed::Ask(command)) => {
-                self.command(command.clone());
+                let child = matches!(command, Command::HaveChild(_));
+                if self.command(command.clone()) && child {
+                    self.note("A child will come in a few days", false);
+                }
             }
             None => {}
         }

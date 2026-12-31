@@ -28,10 +28,13 @@ pub enum Manner {
     Court,
     /// Asks them to marry.
     Propose,
+    /// Wishes them well on their birthday or their wedding day.
+    Congratulate,
 }
 
 impl Manner {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::Congratulate,
         Self::Chat,
         Self::Joke,
         Self::Listen,

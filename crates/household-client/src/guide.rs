@@ -55,10 +55,12 @@ pub enum Lesson {
     Circles,
     /// Couples and children. It has no button of its own.
     Family,
+    /// Birthdays and wedding days, which have none either.
+    Feasts,
 }
 
 impl Lesson {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Life,
         Self::Build,
         Self::Purse,
@@ -66,6 +68,7 @@ impl Lesson {
         Self::Work,
         Self::Circles,
         Self::Family,
+        Self::Feasts,
     ];
 
     /// What it is called, and what the player is told.
@@ -127,6 +130,14 @@ impl Lesson {
                     "press the other, and see what they could say.",
                 ],
             ),
+            Self::Feasts => (
+                "A day to celebrate",
+                [
+                    "Birthdays come round every four weeks. Press",
+                    "whose day it is to congratulate. Who cooks",
+                    "after five bakes a cake: ask the family over.",
+                ],
+            ),
         }
     }
 
@@ -134,6 +145,7 @@ impl Lesson {
     const fn after(self) -> Option<Self> {
         match self {
             Self::Work | Self::Circles => Some(Self::Life),
+            Self::Feasts => Some(Self::Street),
             _ => None,
         }
     }
@@ -176,6 +188,7 @@ impl Lesson {
                 let mut all = sim.members(home);
                 all.any(|(id, _)| sim.may_have_child(id).is_ok()) || felt(&[Moment::Family])
             }
+            Self::Feasts => sim.has_feast_soon(home),
         }
     }
 }

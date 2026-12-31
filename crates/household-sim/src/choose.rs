@@ -66,7 +66,7 @@ impl World {
             worth: 18,
         }];
         self.think_of_objects(person, home, &reach, &mut ideas);
-        self.think_of_food(person, home, &reach, &mut ideas);
+        self.think_of_food(id, person, home, &reach, &mut ideas);
         self.think_of_people(id, person, home, &reach, &mut ideas);
         self.think_of_chores(person, home, &reach, &mut ideas);
         let garden = self.think_of_garden(person, home, &reach).into_iter();
@@ -341,7 +341,14 @@ impl World {
         })
     }
 
-    fn think_of_food(&self, person: &Person, home: LotId, reach: &Reach, ideas: &mut Vec<Idea>) {
+    fn think_of_food(
+        &self,
+        id: PersonId,
+        person: &Person,
+        home: LotId,
+        reach: &Reach,
+        ideas: &mut Vec<Idea>,
+    ) {
         let Some(lot) = self.lot(home) else { return };
         let now = self.state.step;
         let hunger = urgency(person, Need::Food);
@@ -351,9 +358,10 @@ impl World {
             taste = taste * 13 / 10;
         }
         let why = Why::Needs(Need::Food);
-        let waits = self.waits_for_guests(person, home);
+        let fasts = self.waits_for_cake(person);
+        let waits = fasts || self.waits_for_guests(person, home);
         let mut meals = 0;
-        for (&id, thing) in &lot.things {
+        for (&meal, thing) in &lot.things {
             let ThingKind::Meal {
                 portions,
                 quality,
@@ -370,7 +378,7 @@ impl World {
             let Some(spot) = lot.thing_spot(self.catalogue(), thing) else {
                 continue;
             };
-            if lacks < 24 || waits || person.shuns(Shun::Thing(id), now) {
+            if lacks < 24 || waits || person.shuns(Shun::Thing(meal), now) {
                 continue;
             }
             let near = (-2..=2).flat_map(|y| (-2..=2).map(move |x| spot.cell().offset(x, y)));
@@ -379,7 +387,7 @@ impl World {
             };
             let value = hunger * lacks.min(80) * (60 + i32::from(quality) / 2) / 100;
             ideas.push(Idea {
-                what: Activity::Eat { meal: id },
+                what: Activity::Eat { meal },
                 why,
                 worth: worth(value, 24, far) * taste / 100,
             });
@@ -394,9 +402,10 @@ impl World {
         }
         let store = self.serving(home, Service::ColdStore, None, reach);
         let company = self.to_feed(person.household, home);
-        if (meals == 0 || meals < company)
+        let bakes = self.bakes(id, person, home);
+        if (meals == 0 || meals < company || bakes)
             && !cooking
-            && (lacks > 25 || company > 0)
+            && (lacks > 25 && !fasts || company > 0 && !fasts || bakes)
             && !person.shuns(Shun::Service(Service::Hob), now)
             && !person.is_child()
             && let (Ok((.., far)), Ok(_)) = (&store, self.serving(home, Service::Hob, None, reach))
@@ -407,6 +416,7 @@ impl World {
                 .filter(|(id, p)| p.household == person.household && person.liking(*id) > SHUNNED);
             let others: i32 = others.map(|(_, p)| urgency(p, Need::Food) * 25).sum();
             let mut value = hunger * lacks.min(80) + others + 2600 * company.min(2);
+            value += 2600 * i32::from(bakes);
             if self.strives_for(person, Skill::Cooking) {
                 value = value * 13 / 10;
             }
@@ -500,6 +510,10 @@ impl World {
             if self.longs_for(person, with) {
                 value += 600;
             }
+            let hails = self.thinks_of_day(id, person, with);
+            if hails {
+                value += 1800;
+            }
             // One has those one lives with every day.
             if other.household != person.household {
                 value = value * 3 / 2;
@@ -529,6 +543,7 @@ impl World {
             if matches!(manner, Manner::Propose | Manner::Court) {
                 value = value * 3 / 2 + 300;
             }
+            let manner = if hails { Manner::Congratulate } else { manner };
             ideas.push(Idea {
                 what: Activity::Talk { with, manner },
                 why: Why::Needs(Need::Company),

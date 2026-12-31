@@ -19,7 +19,7 @@ PIECES = {
     "bedroom-bathroom-lamps": ("bed.single,bed.double,shower,toilet,basin,lamp.floor,lamp.wall,rug,rug.picture,picture,easel,plant", 2.3),
     "house": ("wall.side,wall.side.low,wall.post,wall.door,door,door.leaf,door.front,door.front.leaf,window,window.tall,wall.window,floor.boards,floor.tiles,floor.carpet,floor.paving", 2.4),
     "garden": ("garden.tuft,garden.flower,garden.hedge,garden.fence,garden.streetlamp,garden.tree", 4.2),
-    "small-things": ("prop.pot,prop.plate,prop.dirty,prop.book,prop.brush,prop.can,prop.groceries,prop.snack", 0.45),
+    "small-things": ("prop.pot,prop.cake,prop.plate,prop.dirty,prop.book,prop.brush,prop.can,prop.groceries,prop.snack", 0.45),
     "pastimes": ("piano,guitar,guitar.idle,game-table,record-player,mat,workbench,desk,stove.tiled,bath,bath.used,stool.made,shelf.made", 2.2),
     "grown": ("vegetable-bed,vegetable-bed.sown,vegetable-bed.young,vegetable-bed.ripe,bench.garden,apple-tree,apple-tree.young,apple-tree.ripe", 2.6),
 }

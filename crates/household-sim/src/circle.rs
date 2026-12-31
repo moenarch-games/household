@@ -3,7 +3,7 @@
 //! expected is thought well of. To belong nowhere is like a slow hunger.
 
 use crate::catalogue::{Need, Skill};
-use crate::home::{HouseholdId, LotId, ThingId};
+use crate::home::{HouseholdId, LotId, ThingId, ThingKind};
 use crate::person::{DAY, Deed, LOW, MINUTE, Moment, Person, PersonId, Trait, Whereabouts};
 use crate::task::{Activity, Why};
 use crate::wish::CLOSE;
@@ -393,10 +393,16 @@ impl World {
         home: LotId,
         meal: ThingId,
     ) {
+        // Without the rule everybody comes of their own accord: it is somebody's day.
+        let ruled = self.has_rule(person.household, Rule::Dinner);
+        let hungry = if ruled { 85 } else { 95 };
+        let lot = self.lot(home);
+        let pot = lot.and_then(|lot| lot.things.get(&meal));
+        let cake = pot.is_some_and(|pot| matches!(pot.kind, ThingKind::Meal { cake: true, .. }));
         let all: Vec<PersonId> = (self.others(home))
             .filter(|(_, other)| {
                 other.household == person.household
-                    && other.needs.of(Need::Food) < 85
+                    && other.needs.of(Need::Food) < hungry
                     && !self.is_asleep(other)
             })
             .map(|(id, _)| id)
@@ -413,13 +419,24 @@ impl World {
                     || offer.is_some_and(|(_, offer)| offer.private)
             });
             let told = task.is_some_and(|task| task.by.is_some());
-            if !eats && !excused {
-                if !told && self.state.chance.percent(other.conforms() / 2 + 50) {
+            let away = task.is_some_and(|task| {
+                matches!(task.why, Why::Duty | Why::Late | Why::Asked | Why::Expected)
+            });
+            // For a cake one finishes what one is at, and comes then.
+            if cake && !eats && !away && (excused || told) {
+                let now = self.state.step;
+                let task = other.task(Activity::Eat { meal }, Why::Called, None, now);
+                other.queue.insert(1, task);
+            } else if !eats && !excused {
+                let comes = |world: &mut Self| {
+                    !ruled || world.state.chance.percent(other.conforms() / 2 + 50)
+                };
+                if !told && comes(self) {
                     self.stop(id, &mut other);
                     let now = self.state.step;
                     let task = other.task(Activity::Eat { meal }, Why::Called, None, now);
                     other.queue.insert(0, task);
-                } else {
+                } else if ruled {
                     self.break_rule(id, &other, home, Rule::Dinner);
                     person.mind(id, -2, Deed::BrokeRule);
                 }

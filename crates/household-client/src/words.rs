@@ -6,6 +6,7 @@ use household_sim::catalogue::{Kind, Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
 use household_sim::evening::{Held, Thanks};
 use household_sim::family::Kin;
+use household_sim::feast::Feast;
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
 use household_sim::music::PLEASES;
@@ -110,6 +111,9 @@ fn moment(what: Moment) -> &'static str {
         Moment::Parted => "is alone again",
         Moment::Missing => "misses somebody of the family",
         Moment::SeenAgain => "had time for family again",
+        Moment::Celebrated => "was thought of on their day",
+        Moment::Feasted => "sat round a cake with the others",
+        Moment::Forgotten => "nobody thought of their day",
     }
 }
 
@@ -123,6 +127,7 @@ pub fn manner(manner: Manner) -> &'static str {
         Manner::Learn => "Have it shown",
         Manner::Court => "Say what they mean to you",
         Manner::Propose => "Ask them to marry",
+        Manner::Congratulate => "Congratulate",
     }
 }
 
@@ -272,16 +277,40 @@ pub fn deed(deed: Deed) -> &'static str {
         Deed::BrokeRule => "does not keep to the rules",
         Deed::KeptInTouch => "keeps in touch",
         Deed::NoTime => "never has time for them",
+        Deed::ThoughtOfDay => "thought of their day",
+        Deed::ForgotDay => "forgot their day",
     }
 }
 
-/// What a relative is to somebody, and for how long they have had no time for each other.
+pub fn feast(what: Feast) -> &'static str {
+    match what {
+        Feast::Birthday => "birthday",
+        Feast::Wedding => "wedding day",
+    }
+}
+
+/// The next day there is to celebrate about somebody: "birthday tomorrow".
+pub fn next_feast(world: &World, person: &Person) -> String {
+    let (what, days) = world.next_feast(person);
+    let what = feast(what);
+    match days {
+        0 => format!("{what} today"),
+        1 => format!("{what} tomorrow"),
+        days => format!("{what} in {days} days"),
+    }
+}
+
+/// What a relative is to somebody, when their day is if it is near, and for how long they have had
+/// no time for each other.
 pub fn tie(world: &World, person: &Person, other: PersonId) -> Option<String> {
-    let kin = kin(*person.kin.get(&other)?);
+    let mut kin = kin(*person.kin.get(&other)?).to_owned();
+    if let Some(other) = (world.person(other)).filter(|other| world.next_feast(other).1 <= 3) {
+        kin = format!("{kin}, {}", next_feast(world, other));
+    }
     Some(match world.apart(person, other) {
         Some(1) => format!("{kin}, in touch yesterday"),
         Some(days @ 2..) => format!("{kin}, {days} days without a word"),
-        _ => kin.into(),
+        _ => kin,
     })
 }
 
@@ -333,7 +362,7 @@ pub fn closed(because: Closed) -> &'static str {
 }
 
 /// "Ines", "Ines and Teo", "Ines, Teo and Marlo".
-fn names(world: &World, all: &[PersonId]) -> String {
+pub fn names(world: &World, all: &[PersonId]) -> String {
     let name = |id: &PersonId| world.person(*id).map_or("somebody", |p| p.name.as_str());
     match all {
         [] => "nobody".into(),
@@ -588,6 +617,7 @@ pub fn plan(world: &World, lot: LotId, what: &Activity) -> String {
                 Manner::Learn => format!("learn from {name}"),
                 Manner::Court => format!("tell {name} what they mean to them"),
                 Manner::Propose => format!("ask {name} to marry"),
+                Manner::Congratulate => format!("congratulate {name}"),
             }
         }
         Activity::Listen { to } => {
@@ -702,6 +732,7 @@ fn busy(world: &World, person: &Person, lot: LotId) -> String {
                 Manner::Teach => format!("Showing {name} something"),
                 Manner::Learn => format!("Learning from {name}"),
                 Manner::Court | Manner::Propose => format!("Asking {name} something"),
+                Manner::Congratulate => format!("Congratulating {name}"),
             }
         }
         Activity::Listen { to } => {

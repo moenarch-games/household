@@ -156,6 +156,8 @@ pub enum ThingKind {
         since: u64,
         /// Whose cooking it is.
         by: Option<PersonId>,
+        /// Whether it is somebody's day, and there is a cake.
+        cake: bool,
     },
     /// Somebody's helping, on a plate.
     Helping { quality: i16, by: Option<PersonId> },

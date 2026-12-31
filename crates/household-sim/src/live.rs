@@ -354,6 +354,7 @@ impl World {
         }
         self.night_of_family(id, person);
         self.miss_relatives(id, person);
+        self.night_of_feasts(id, person);
         // Whom one lives with colours every day.
         let now = self.state.step;
         let home = person.household;

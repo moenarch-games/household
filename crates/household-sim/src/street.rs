@@ -216,7 +216,7 @@ impl World {
         // Whoever comes to the door, somebody at home may have waited for them.
         let waited = |world: &Self| {
             let mut all = world.in_and_up(host);
-            all.any(|(_, who)| world.longs_for(who, id))
+            all.any(|(_, who)| world.longs_for(who, id)) || world.is_day_there(id, guest, host)
         };
         if self.owes(guest.household, host) >= ENOUGH && liking < CLOSE && !waited(self) {
             return Err(Closed::TooOften);
@@ -268,7 +268,9 @@ impl World {
         match self.door(host, id, person) {
             Ok(with) => {
                 let asked = asked.filter(|asked| asked.at <= now + HOUR);
-                let stay = if asked.is_some() { 180 } else { 105 };
+                // Whoever comes for somebody's day stays for the cake.
+                let long = asked.is_some() || self.is_day_there(id, person, host);
+                let stay = if long { 180 } else { 105 };
                 if asked.is_some() {
                     person.asked = None;
                 }
@@ -493,20 +495,7 @@ impl World {
         quality: i16,
     ) {
         let (now, day) = (self.state.step, self.day() as u32);
-        let plan = self.plan(lot);
-        let room = plan.room(eater.spot);
-        let eating = |person: &Person| {
-            plan.room(person.spot) == room
-                && person.queue.first().is_some_and(|task| {
-                    matches!(task.what, Activity::Eat { .. })
-                        && task.stage == 1
-                        && task.acting().is_some()
-                })
-        };
-        let table: Vec<PersonId> = (self.others(lot))
-            .filter(|(_, person)| eating(person))
-            .map(|(id, _)| id)
-            .collect();
+        let table = self.at_table(eater.spot, lot);
         let mixed = |id: &PersonId| self.state.people[id].household != eater.household;
         if !table.iter().any(mixed) {
             return;
@@ -626,13 +615,19 @@ impl World {
                 .unwrap_or(0)
         };
         let here = joy(lot);
+        let stays = self.stays_in(person);
         let mut all = Vec::new();
         for &host in self.state.households.keys().filter(|&&host| host != own) {
             // Among relatives nobody counts who did more for whom.
-            let longs = |other| self.longs_for(person, other);
+            let longs = |other| self.is_drawn_to(id, person, other);
+            // On a day to celebrate at home one only goes where there is one as well.
+            let feast = self.is_day_there(id, person, host);
+            if stays && !feast {
+                continue;
+            }
             let owes = self.owes(own, host) >= ENOUGH;
             if person.shuns(Shun::Home(host), now)
-                || owes && !self.in_and_up(host).any(|(other, _)| longs(other))
+                || owes && !feast && !self.in_and_up(host).any(|(other, _)| longs(other))
             {
                 continue;
             }
@@ -675,6 +670,8 @@ impl World {
                     value += 900;
                 }
             }
+            // A day like this does not wait.
+            value += i32::from(feast) * 20 * LONGING;
             let minutes = 60 + 2 * self.minutes_to(lot, there) as i32;
             all.push((Activity::Visit { to: host }, value * 100 / (minutes + 18)));
         }
@@ -714,7 +711,10 @@ impl World {
         };
         // Whoever has guests themselves stays with them, and nobody goes to two places.
         let busy = |one: HouseholdId| self.expected(one, 48).any(|(_, asked)| evening(asked.at));
-        if works || guest.asked.is_some() || away(ours) || busy(theirs) {
+        // Nor away from a day of their own, but to the family.
+        let day = at / DAY;
+        let feast = self.celebrates(theirs, day, by) || self.keeps_free(guest, day, ours);
+        if works || feast || guest.asked.is_some() || away(ours) || busy(theirs) {
             return Err(Refusal::NoTime);
         }
         if self
@@ -727,7 +727,7 @@ impl World {
         }
         let liking = guest.liking(by);
         let owes = self.owes(theirs, ours);
-        let longs = self.longs_for(guest, by);
+        let longs = self.is_drawn_to(id, guest, by);
         if owes >= ENOUGH && liking < CLOSE && !longs {
             return Err(Refusal::TooOften);
         }
@@ -791,6 +791,11 @@ impl World {
             if self.is_played(host) || home.owed > 0 || home.money < 80 {
                 continue;
             }
+            // Somebody here will be at a birthday tonight.
+            let day = self.day();
+            if (self.members(host)).any(|(_, person)| self.keeps_free(person, day, host)) {
+                continue;
+            }
             let others: Vec<PersonId> = (self.state.people.iter())
                 .filter(|(_, p)| p.household != host)
                 .map(|(&id, _)| id)
@@ -803,13 +808,18 @@ impl World {
                     Wish::Friend(other) => others.contains(&other),
                     _ => false,
                 });
-                let longs = others.iter().any(|&other| self.longs_for(person, other));
+                let longs = others
+                    .iter()
+                    .any(|&other| self.is_drawn_to(id, person, other));
+                let feted = person.feted.is_some();
                 odds += 35 * i32::from(wishes)
+                    + 60 * i32::from(feted)
                     + 25 * i32::from(longs)
                     + 10 * i32::from(person.is(Trait::Sociable))
                     - 5 * i32::from(person.is(Trait::Reserved));
                 let lonely = 100 - person.needs.of(Need::Company);
                 let keen = lonely + 100 * i32::from(wishes) + 80 * i32::from(longs);
+                let keen = keen + 150 * i32::from(feted);
                 if person.lot().is_some() && asks.is_none_or(|(best, _)| keen > best) {
                     asks = Some((keen, id));
                 }
@@ -827,8 +837,10 @@ impl World {
             for &other in &others {
                 let person = &self.state.people[&by];
                 let wished = person.wish.is_some_and(|w| w.what == Wish::Friend(other));
-                let longs = self.longs_for(person, other);
-                let liking = person.liking(other) + 40 * i32::from(longs);
+                let longs = self.is_drawn_to(by, person, other);
+                // On one's own day one wants the family there.
+                let kin = person.feted.is_some() && person.kin.contains_key(&other);
+                let liking = person.liking(other) + 40 * (i32::from(longs) + i32::from(kin));
                 let luck = self.state.chance.between(0, 25);
                 let score = liking + 6 * owes(self, other) + 60 * i32::from(wished) + luck;
                 if score > -10 {

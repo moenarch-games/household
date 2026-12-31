@@ -4,6 +4,7 @@ use crate::words;
 use household_sim::catalogue::{Kind, Service, Skill, Tends};
 use household_sim::circle::Circle;
 use household_sim::family::{Kin, WAITS};
+use household_sim::feast::CAKE;
 use household_sim::grid::Spot;
 use household_sim::home::{HouseholdId, LotId, ObjectId, Switch, ThingId, ThingKind};
 use household_sim::pass::Terms;
@@ -369,11 +370,15 @@ pub fn choices(
                 }
             }
             if kind.serves(Service::Hob) {
-                tell(
-                    "Cook for everybody",
-                    "takes groceries, a worktop and a while".into(),
-                    Activity::Cook { hob: Some(id) },
-                );
+                let cook = person.and_then(|id| Some((id, sim.person(id)?)));
+                let feted = cook.map_or(Vec::new(), |(id, cook)| sim.cake_for(id, cook, lot));
+                let note = if feted.is_empty() {
+                    "takes groceries, a worktop and a while".into()
+                } else {
+                    let whom = words::names(sim, &feted);
+                    format!("with a cake for {whom}: ${CAKE} more")
+                };
+                tell("Cook for everybody", note, Activity::Cook { hob: Some(id) });
             }
             if kind.serves(Service::ColdStore) {
                 tell(
@@ -445,6 +450,7 @@ pub fn choices(
                     Manner::Learn => lesson(sim, Some(with), person),
                     Manner::Court => "then they are a couple",
                     Manner::Propose => &wedding(sim, person, with),
+                    Manner::Congratulate => "it is their day",
                 };
                 tell(
                     words::manner(manner),

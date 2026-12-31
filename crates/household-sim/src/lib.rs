@@ -13,6 +13,7 @@ pub mod circle;
 mod errand;
 pub mod evening;
 pub mod family;
+pub mod feast;
 mod furnish;
 pub mod generate;
 pub mod grid;

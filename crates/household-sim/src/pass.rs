@@ -248,6 +248,9 @@ impl World {
             for person in self.state.people.values_mut() {
                 if person.household == to {
                     person.remember(giver, by, deed);
+                    if terms == Terms::Give {
+                        person.hail(giver, now);
+                    }
                 }
             }
             match terms {

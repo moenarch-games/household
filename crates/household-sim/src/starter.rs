@@ -4,6 +4,7 @@ use crate::build::Build;
 use crate::catalogue::{Catalogue, Key, Service, Skill};
 use crate::circle::Circle;
 use crate::family::{Kin, child_look};
+use crate::feast::born;
 use crate::grid::{Along, Cell, Edge, Tile, Turn};
 use crate::home::{HouseholdId, Lot, LotId, ObjectId};
 use crate::person::{Look, Person, PersonId, Trait};
@@ -173,6 +174,12 @@ fn people(household: HouseholdId) -> Vec<Person> {
     mika.train(Skill::Learning, 8, 0);
     mika.job = Some(Job::new(Line::School, 0));
     mika.wish = Some(Wished::new(Wish::Table, 0));
+    // The first day to celebrate is not the first day of the game, and they lie apart.
+    for (person, day) in [(&mut ines, 4), (&mut teo, 17), (&mut marlo, 12)] {
+        person.born = day;
+    }
+    mika.born = born(0, 6);
+    (ines.wed, teo.wed) = (Some(25), Some(25));
     vec![ines, teo, marlo, mika]
 }
 
@@ -375,6 +382,9 @@ pub fn street(seed: u64, player: PlayerId, catalogue: Arc<Catalogue>) -> World {
             if let Some(person) = world.state.people.get_mut(&a) {
                 person.like(b, 30, 60);
             }
+        }
+        if let Some(juna) = world.state.people.get_mut(&juna) {
+            juna.born = 9;
         }
     }
     world

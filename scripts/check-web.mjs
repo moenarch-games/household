@@ -222,7 +222,8 @@ try {
   console.log(`the home's file has ${file.length} bytes`);
   await page.waitForTimeout(500);
   await page.reload();
-  const back = await until("the kept home", (s) => s.people.length > 0);
+  // With the kit: its first frame is long, and a file chooser opens only shortly after a click.
+  const back = await until("the kept home", (s) => s.people.length > 0 && (s.stocked || !kit));
   check("the home was not kept", back.walls === walled.walls && back.pictures === 1 && back.objects.length === furnished.objects.length && back.step >= before.step);
   await press("Files");
   const opened = page.waitForEvent("filechooser", { timeout: 60_000 });

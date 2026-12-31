@@ -470,14 +470,16 @@ impl World {
     }
 
     /// Those a cook counts in: everybody at home but whom they cannot stand.
-    /// When guests are coming, also those who will be back from work by then: nobody cooks twice
+    /// When guests are coming, also those who will be back by then: nobody cooks twice
     /// for the same table.
     fn eaters(&self, cook: &Person, home: LotId) -> i32 {
         let evening = self.has_evening(cook.household, home);
         let soon = self.state.step + 2 * HOUR;
         let there = |person: &Person| match person.at {
             Whereabouts::Lot(lot) => lot == home,
-            Whereabouts::Work { until, .. } => evening && until <= soon,
+            Whereabouts::Work { until, .. } | Whereabouts::Circle { until, .. } => {
+                evening && until <= soon
+            }
             Whereabouts::Street { to, until } => evening && to == home && until <= soon,
         };
         self.members(cook.household)

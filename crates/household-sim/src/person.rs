@@ -206,6 +206,8 @@ pub enum Moment {
     WellSpent,
     /// Their wages paid the bills of a home they share with somebody dear.
     KeptHome,
+    /// Their wages put a good dinner on the table, and somebody dear sat down to it.
+    FedWell,
     /// Something good came to the family: a couple, a wedding, a child, a child grown up.
     Family,
     /// They are no couple any more.
@@ -273,6 +275,8 @@ impl Moment {
             Self::WellSpent => (9, 24),
             // From Sunday into the first day of work, which is a Tuesday for some.
             Self::KeptHome => (4, 54),
+            // Into the next day of work.
+            Self::FedWell => (4, 22),
             Self::Family => (12, 72),
             Self::Parted => (-14, 96),
             Self::Missing => (-5, 25),

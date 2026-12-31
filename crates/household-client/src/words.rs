@@ -108,6 +108,7 @@ fn moment(what: Moment) -> &'static str {
         Moment::Family => "is glad for the family",
         Moment::WellSpent => "knows what they work for",
         Moment::KeptHome => "keeps a home for those they love",
+        Moment::FedWell => "put a good dinner on the table",
         Moment::Parted => "is alone again",
         Moment::Missing => "misses somebody of the family",
         Moment::SeenAgain => "had time for family again",

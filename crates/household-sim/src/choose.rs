@@ -358,7 +358,8 @@ impl World {
             taste = taste * 13 / 10;
         }
         let why = Why::Needs(Need::Food);
-        let waits = self.waits_for_guests(person, home);
+        let fasts = self.waits_for_cake(person);
+        let waits = fasts || self.waits_for_guests(person, home);
         let mut meals = 0;
         for (&meal, thing) in &lot.things {
             let ThingKind::Meal {
@@ -401,12 +402,10 @@ impl World {
         }
         let store = self.serving(home, Service::ColdStore, None, reach);
         let company = self.to_feed(person.household, home);
-        // Nobody bakes for themselves if they need not, and the careless forget.
-        let feted = self.cake_for(id, person, home);
-        let bakes = !person.is(Trait::Careless) && feted.iter().any(|&whose| whose != id);
+        let bakes = self.bakes(id, person, home);
         if (meals == 0 || meals < company || bakes)
             && !cooking
-            && (lacks > 25 || company > 0 || bakes)
+            && (lacks > 25 && !fasts || company > 0 && !fasts || bakes)
             && !person.shuns(Shun::Service(Service::Hob), now)
             && !person.is_child()
             && let (Ok((.., far)), Ok(_)) = (&store, self.serving(home, Service::Hob, None, reach))

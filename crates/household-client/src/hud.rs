@@ -1987,7 +1987,7 @@ impl Hud {
             ),
             (
                 "Birthdays",
-                "congratulate; whoever cooks after four bakes a cake",
+                "congratulate; whoever cooks after five bakes a cake",
                 Some(Lesson::Feasts),
             ),
             (

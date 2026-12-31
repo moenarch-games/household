@@ -304,10 +304,11 @@ correction.
 - **Q39.i25** How are days celebrated? *Interim* (after D18.i25): everybody has a birthday and every married
   couple a wedding day, and both come round every 28 days, which is as long as a childhood: a child is grown up
   on their birthday. Whoever congratulates, gives something they made or sits at a table with a cake on it has
-  thought of the day, once; each of them is felt for half a day. A cake is baked by whoever cooks from four
+  thought of the day, once; each of them is felt for half a day. A cake is baked by whoever cooks from five
   o'clock on where the one whose day it is lives, is a guest or is expected; it costs $12. Grown-up family who
   they like and who let the day go by are thought less of, on a wedding day only the other one of the couple;
   friends are welcome and not expected. People see to all of it themselves, but the careless forget. From two in
   the afternoon nobody of a home that celebrates goes out for company, and its people are not to be had for
   another evening, but by family of whoever is celebrated.
+  Nobody there eats from three on until there is the cake, and it is not begun before everybody is home, or six.
   *Recommendation:* keep it, and leave out presents from a shop: what one makes says more.

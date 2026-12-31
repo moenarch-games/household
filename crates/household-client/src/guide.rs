@@ -135,7 +135,7 @@ impl Lesson {
                 [
                     "Birthdays come round every four weeks. Press",
                     "whose day it is to congratulate. Who cooks",
-                    "after four bakes a cake: ask the family over.",
+                    "after five bakes a cake: ask the family over.",
                 ],
             ),
         }

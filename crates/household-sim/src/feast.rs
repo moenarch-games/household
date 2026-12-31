@@ -3,10 +3,11 @@
 //! is something they made or a place at the table when there is a cake. The more think of them, the
 //! longer they are glad. Family who let the day go by are thought less of.
 
+use crate::catalogue::Need;
 use crate::family::Kin;
 use crate::grid::Spot;
 use crate::home::{HouseholdId, LotId};
-use crate::person::{DAY, Deed, HOUR, Moment, Person, PersonId, Trait};
+use crate::person::{DAY, Deed, HOUR, LOW, Moment, Person, PersonId, Trait};
 use crate::task::Activity;
 use crate::wish::GOOD;
 use crate::world::{Event, Refusal, World};
@@ -18,8 +19,11 @@ pub const YEAR: u64 = 28;
 /// What a cake costs besides the dinner, and what the trouble taken does for it.
 pub const CAKE: i32 = 12;
 pub(crate) const TROUBLE: i32 = 6;
-/// The hour from which on a cake is baked: whoever comes home finds it.
-pub const BAKES: u64 = 16;
+/// The hour from which on a cake is baked, and until when they wait with it for whoever is out.
+pub const BAKES: u64 = 17;
+const WAITS: u64 = 18;
+/// From when until when nobody eats before the cake is there.
+const FASTS: std::ops::Range<u64> = 15..19;
 /// The hour from which on nobody goes out for company any more on such a day.
 const STAYS: u64 = 14;
 /// How long one is glad of everybody who thought of the day.
@@ -185,6 +189,27 @@ impl World {
         let mut all = self.members(person.household).map(|(_, other)| other);
         let evening = (STAYS..21).contains(&(self.minute() / 60));
         evening && (person.feted.is_some() || all.any(|other| other.feted.is_some()))
+    }
+
+    /// Whether somebody eats nothing yet, as there will be a cake tonight.
+    pub(crate) fn waits_for_cake(&self, person: &Person) -> bool {
+        let due = |person: &Person| person.feted.as_ref().is_some_and(|day| !day.cake);
+        FASTS.contains(&(self.minute() / 60))
+            && person.visit.is_none()
+            && person.needs.of(Need::Food) >= LOW
+            && (due(person) || self.members(person.household).any(|(_, other)| due(other)))
+    }
+
+    /// Whether somebody bakes for another by themselves: once everybody is at home, or it is late.
+    /// Nobody bakes for themselves if they need not, and the careless forget.
+    pub(crate) fn bakes(&self, id: PersonId, person: &Person, home: LotId) -> bool {
+        let mut others = self.members(person.household);
+        !person.is(Trait::Careless)
+            && (self.minute() / 60 >= WAITS || others.all(|(_, other)| other.lot() == Some(home)))
+            && self
+                .cake_for(id, person, home)
+                .iter()
+                .any(|&whose| whose != id)
     }
 
     /// For whom somebody who cooks at home now would bake a cake: whoever has their day, is there

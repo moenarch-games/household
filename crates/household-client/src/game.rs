@@ -1674,6 +1674,8 @@ impl Game {
             "day": self.sim.day(),
             "minute": self.sim.minute(),
             "step": self.sim.state.step,
+            // Another one in every frame, whatever stands still in it.
+            "seconds": self.time,
             "speed": format!("{:?}", self.sim.speed()),
             "money": home.map(|h| h.money),
             "pictures": home.map(|h| h.pictures.len()),

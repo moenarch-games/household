@@ -5,6 +5,7 @@ use household_sim::catalogue::{Kind, Need, Service, Skill};
 use household_sim::circle::{CUT_OFF, Circle, Rule};
 use household_sim::evening::{Held, Thanks};
 use household_sim::family::Kin;
+use household_sim::grid::Tile;
 use household_sim::grow::Ground;
 use household_sim::home::{HouseholdId, LotId, ThingKind};
 use household_sim::music::PLEASES;
@@ -335,20 +336,30 @@ fn names(world: &World, all: &[PersonId]) -> String {
 pub fn good_for(world: &World, household: HouseholdId, kind: &Kind) -> Option<String> {
     let good = world.good_for(household, kind, None);
     if good.is_empty() {
-        return None;
+        let pretty = kind.charm > 0 && world.has_dull_room(household);
+        return pretty.then(|| "Good in a room that is still dull".into());
     }
-    let glad = world.would_gladden(household, kind);
-    let glad: Vec<PersonId> = glad.into_iter().map(|(by, _)| by).collect();
     let good = if good.len() > 2 && good.len() == world.members(household).count() {
         "For everybody".to_owned()
     } else {
         format!("For {}", names(world, &good))
     };
-    Some(if glad.is_empty() {
-        good
-    } else {
-        format!("{good}. Glad: {}", names(world, &glad))
+    Some(match glad(world, household, kind, None) {
+        Some(glad) => format!("{good}. {glad}"),
+        None => good,
     })
+}
+
+/// Who would be glad to have earned a piece, at this place or wherever it stands.
+pub fn glad(
+    world: &World,
+    household: HouseholdId,
+    kind: &Kind,
+    at: Option<Tile>,
+) -> Option<String> {
+    let glad = world.would_gladden(household, kind, at);
+    let glad: Vec<PersonId> = glad.into_iter().map(|(by, _)| by).collect();
+    (!glad.is_empty()).then(|| format!("Glad: {}", names(world, &glad)))
 }
 
 /// What they have brought home that still lies in the purse.

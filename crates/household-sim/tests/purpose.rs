@@ -90,7 +90,7 @@ fn who_earned_it_is_glad_of_what_does_their_child_good() {
     let price = kind.price;
     // The game says so beforehand.
     assert_eq!(it.world.good_for(it.home, kind, None), [mika]);
-    assert_eq!(it.world.would_gladden(it.home, kind), [(teo, mika)]);
+    assert_eq!(it.world.would_gladden(it.home, kind, None), [(teo, mika)]);
     let events = it.buy("game-table");
     let glad =
         |e: &Event| matches!(e, Event::Provided { by, whom, .. } if (*by, *whom) == (teo, mika));
@@ -112,7 +112,11 @@ fn who_earned_it_is_glad_of_what_does_their_child_good() {
     assert!(it.world.good_for(it.home, kind, None).is_empty());
     it.purse(3000, &[]);
     let kind = it.world.catalogue().kind_of(&"record-player".into());
-    assert!(it.world.would_gladden(it.home, kind.unwrap()).is_empty());
+    assert!(
+        it.world
+            .would_gladden(it.home, kind.unwrap(), None)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -189,4 +193,22 @@ fn the_more_of_it_is_theirs_the_longer_it_is_felt() {
     // The next piece comes on top, but nobody lives on it for longer than a week.
     it.buy("record-player");
     assert!(until(&it, teo) > first && until(&it, teo) <= 7 * DAY);
+}
+
+#[test]
+fn a_pretty_thing_counts_where_it_makes_a_dull_room_pleasant() {
+    let mut it = home();
+    let teo = it.named("Teo");
+    it.purse(5000, &[(teo, 900)]);
+    let rug = it.world.catalogue().kind_of(&"rug".into()).unwrap();
+    assert!(it.world.good_for(it.home, rug, None).is_empty());
+    let plan = it.world.plan(it.lot);
+    let mut seen = [false; 2];
+    for room in &plan.rooms {
+        let glad = !(it.world.would_gladden(it.home, rug, Some(room.tiles[0]))).is_empty();
+        assert!(!glad || (!room.outdoors && room.charm < 7));
+        seen[usize::from(glad)] = true;
+    }
+    assert!(it.world.has_dull_room(it.home));
+    assert_eq!(seen, [true; 2]);
 }

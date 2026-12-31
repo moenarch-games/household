@@ -280,7 +280,10 @@ impl Play {
         // What does one of them good, once the money for it has been earned.
         let gladdens = catalogue.kinds.values().filter(|kind| {
             let bought = !kind.is_opening() && !kind.made && !kind.picture;
-            let glad = || !self.world.would_gladden(self.home, kind).is_empty();
+            let glad = || {
+                let pretty = kind.charm > 0 && self.world.has_dull_room(self.home);
+                pretty || !self.world.would_gladden(self.home, kind, None).is_empty()
+            };
             bought && spare >= kind.price + 200 && glad()
         });
         let mut dear: Vec<_> = gladdens.map(|kind| (kind.price, &kind.key)).collect();

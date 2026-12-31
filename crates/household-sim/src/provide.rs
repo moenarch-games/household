@@ -69,8 +69,8 @@ impl World {
     }
 
     /// Whom of a household a piece would do good that is bought now: whoever lacks it, needs it
-    /// for what they strive for, or is a child and it is something new to play with. If it is
-    /// known where it goes, a pretty thing counts only where it makes a room more pleasant.
+    /// for what they strive for, or is a child and it is something new to play with. Where it is
+    /// known to go, a pretty thing counts as well if it makes a room more pleasant.
     #[must_use]
     pub fn good_for(&self, household: HouseholdId, kind: &Kind, at: Option<Tile>) -> Vec<PersonId> {
         let Some(lot) = self.home_of(household) else {
@@ -135,12 +135,12 @@ impl World {
             let play = person.is_child() && toy && there().all(|other| other.key != kind.key);
             service || practice || play
         });
-        serves || (kind.charm > 0 && self.wants_pretty(person, home, lot, at))
+        serves || (kind.charm > 0 && at.is_some_and(|at| self.wants_pretty(person, home, lot, at)))
     }
 
     /// Whether something pretty would do somebody good: in a room people sit or sleep in that is
     /// not pleasant yet, or in their own if they wish for a fine one.
-    fn wants_pretty(&self, person: &Person, home: &Lot, lot: LotId, at: Option<Tile>) -> bool {
+    fn wants_pretty(&self, person: &Person, home: &Lot, lot: LotId, at: Tile) -> bool {
         let plan = self.plan(lot);
         let bed = person.bed.and_then(|bed| home.objects.get(&bed));
         let own = bed.and_then(|bed| plan.room_at(bed.cell.tile()));
@@ -155,10 +155,22 @@ impl World {
                 })
         };
         let good = |room: usize| (wishes && own == Some(room)) || dull(room);
-        match at {
-            Some(tile) => plan.room_at(tile).is_some_and(good),
-            None => (0..plan.rooms.len()).any(good),
-        }
+        plan.room_at(at).is_some_and(good)
+    }
+
+    /// Whether there is a room at home for which something pretty would do somebody good.
+    #[must_use]
+    pub fn has_dull_room(&self, household: HouseholdId) -> bool {
+        let home = self.home_of(household);
+        home.and_then(|id| Some((id, self.lot(id)?)))
+            .is_some_and(|(id, home)| {
+                let rooms = self.plan(id).rooms.iter();
+                let mut tiles = rooms.filter_map(|room| room.tiles.first());
+                tiles.any(|&at| {
+                    let mut all = self.members(household);
+                    all.any(|(_, person)| self.wants_pretty(person, home, id, at))
+                })
+            })
     }
 
     /// Whom of these somebody would rather have earned something for than any other: family,
@@ -177,8 +189,13 @@ impl World {
 
     /// Who would be glad to have earned a piece, and for whom, if it were bought now.
     #[must_use]
-    pub fn would_gladden(&self, household: HouseholdId, kind: &Kind) -> Vec<(PersonId, PersonId)> {
-        let good = self.good_for(household, kind, None);
+    pub fn would_gladden(
+        &self,
+        household: HouseholdId,
+        kind: &Kind,
+        at: Option<Tile>,
+    ) -> Vec<(PersonId, PersonId)> {
+        let good = self.good_for(household, kind, at);
         if good.is_empty() {
             return Vec::new();
         }

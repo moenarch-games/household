@@ -1,0 +1,16 @@
+{
+  "recipes": {
+    "kits/recipes/household_kit.py": "e336fd9629f1198ad3cc98ab9557ba695b3d2a910950bad0b52c7bbe58d14e75",
+    "kits/recipes/household_people.py": "422a37858a4d09094289ea6b4926017c8d6e4603279272f815e7bb0be95c4dbd",
+    "kit_common.py": "073bff957d67bc536a9225d12b30d0ec3b54d30bab00c41d9a8ed5bb6035292a"
+  },
+  "sources": {
+    "assets/household-kit.shapes.json": "a765cbab8556de39e05d24feb416c0cf52e7f64b0d8589dc00645560d54a5c2d",
+    "kits/sources/bodies/Superhero_Female_FullBody.gltf": "adedf28000a0716f689b009a70314506fc62f827498f77ba852acb5610f3f3f4",
+    "kits/sources/bodies/Superhero_Female_FullBody.bin": "3a8220a485b33d05d879115a50697728b45a151781106033afb8b8c243fca208",
+    "kits/sources/bodies/Superhero_Male_FullBody.gltf": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4",
+    "kits/sources/bodies/Superhero_Male_FullBody.bin": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+  },
+  "blenderVersion": "5.3.0",
+  "release": "household-kit"
+}

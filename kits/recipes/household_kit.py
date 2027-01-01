@@ -1,4 +1,4 @@
-"""Household kit (kit/README.md): the walls, floors, openings, furniture, small things and garden of Household.
+"""Household kit (kits/household-kit.md): the walls, floors, openings, furniture, small things and garden of Household.
 
 Every piece is modelled here from a few kinds of solid (rounded boxes, turned bodies, rods, cushions) in the look of a
 painted wooden model house: soft edges, plain warm colours, no wear. Colours, their unevenness and the occlusion of a
@@ -8,7 +8,7 @@ piece against itself and the ground are per vertex (``COLOR_0``); two small tili
 
 Frame: metres, glTF axes (+Y up), right-handed; a piece's front looks along +Z. ``assets/household-kit.shapes.json`` states what
 the game's rules need of each piece of furniture (footprint, seats, slots, lamps); the pieces are modelled to it and
-kit/build.ts holds them against each other.
+kits/household-kit.ts holds them against each other.
 """
 import math
 

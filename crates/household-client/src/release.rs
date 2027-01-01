@@ -1,5 +1,6 @@
-//! The game's models, `assets/household-kit`, which `kit/build.ts` makes. Natively they are read from
-//! that folder, in the browser from an archive of it beside the page.
+//! The game's models, `assets/kits/household-kit`, which `kits/household-kit.ts` makes. Natively they
+//! are read from that folder, in the browser from an archive of it beside the page, which
+//! `scripts/pack-kits.sh` packs.
 
 use render_engine::glam::Vec3;
 use render_engine::material::{StandardMaterial, TextureData};
@@ -12,7 +13,7 @@ use render_engine_kits::{Files, Kit};
 use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
-const BUILD: &str = include_str!("../../../assets/household-kit/export.ref.json");
+const BUILD: &str = include_str!("../../../assets/kits/household-kit/export.ref.json");
 /// Every key of the kit begins with it.
 const PREFIX: &str = "household-kit.kit.";
 /// The movements of a body are with the piece of its name and this, which shows nothing itself.
@@ -139,7 +140,13 @@ impl Release {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read(encoding: Encoding) -> Result<Release, String> {
     let folder = std::env::var_os("HOUSEHOLD_KIT").map_or_else(
-        || concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/household-kit").into(),
+        || {
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../assets/kits/household-kit"
+            )
+            .into()
+        },
         std::path::PathBuf::from,
     );
     Release::read(render_engine_kits::Dir(folder), encoding)

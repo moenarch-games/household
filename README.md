@@ -165,7 +165,7 @@ cargo run --release -p household-sim --example street
 - [Decision Atlas](docs/decisions/atlas.md): what the owner decided and which questions are open
 - [What a server needs](docs/server.md)
 - [What a thing made by a player must contain](docs/player-made-things.md)
-- [The models](kit/README.md) and how they are built
+- [The models](kits/household-kit.md) and how they are built
 - [AGENTS.md](AGENTS.md): how the code is laid out and checked
 
 ## What the owner decided

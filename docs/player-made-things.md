@@ -58,7 +58,7 @@ block of the shape's size, so a thing whose model is missing or refused can stil
   the screen is on.
 - Models named after a piece's and one of these are shown on it for a while: `.idle` while nobody has
   taken it, `.used` while somebody is at it, `.sown`, `.young` and `.ripe` as something grows.
-- The game's own pieces keep to the triangle counts and textures in `kit/build.ts`. For a stranger's piece the limits are still to be chosen.
+- The game's own pieces keep to the triangle counts and textures in `kits/household-kit.ts`. For a stranger's piece the limits are still to be chosen.
 
 ## Where it is checked
 

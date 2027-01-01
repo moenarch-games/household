@@ -1,8 +1,8 @@
-"""Review images of the Household kit (kit/README.md), from the recipes' own GLBs (before the KTX2 pass):
+"""Review images of the Household kit (kits/household-kit.md), from the recipes' own GLBs (before the KTX2 pass):
 
-    <blender> -b --factory-startup -P kit/recipes/household_kit_review.py -- <pieces dir> <out dir> [sheet ...]
+    <blender> -b --factory-startup -P kits/recipes/household_kit_review.py -- <pieces dir> <out dir> [sheet ...]
 
-<pieces dir> is what the build leaves in target/kit/pieces, with house, woman, man and child in it. Sheets of pieces show every
+<pieces dir> is what the build leaves in target/kits/household-kit/pieces, with house, woman, man and child in it. Sheets of pieces show every
 piece; sheets of people show each movement at the furniture it is made for, in game colours. The furnished home is
 pictured by the game itself. Nothing here is part of a release.
 """

@@ -1,26 +1,31 @@
 # The models
 
-A house, what stands in it, its garden and the people who live there. Only this game uses them, so all of it is here: the recipes, what they start from, and the finished models in `assets/household-kit`.
+A house, what stands in it, its garden and the people who live there. Only this game uses them, so all of it is here: the recipes, what they start from, and the finished models in `assets/kits/household-kit`.
 
 | | |
 | --- | --- |
+| `household-kit.ts` | the build script |
 | `recipes/household_kit.py` | house, furniture, garden, pastimes and what grows: original procedural work |
 | `recipes/household_people.py` | a woman, a man and a child with clothes, hair and movements, made from the bodies |
-| `bodies/` | [Quaternius' Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), CC0, as downloaded |
+| `recipes/household_kit_review.py` | draws the sheets of all pieces and movements |
+| `sources/bodies/` | [Quaternius' Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), CC0, as downloaded |
 | `../assets/household-kit.shapes.json` | which cells a piece takes and how it is used; the game's rules read it, and the pieces are modelled to it |
+| `../assets/kits/household-kit/` | the finished models, and in `lineage.json` what they were made from |
 
 The look (soft shapes, warm limewash, clay, sage, teal and mustard, brass and oak) is a proposal for a game whose look is still open. Nothing is modelled after another game's objects.
 
 ## Build
 
 ```sh
-ASSET_TOOLING_BLENDER=<blender> bun kit/build.ts            # writes assets/household-kit
-ASSET_TOOLING_BLENDER=<blender> bun kit/build.ts --review   # and pictures of everything in target/kit/review
+ASSET_TOOLING_BLENDER=<blender> bun kits/household-kit.ts                  # builds in target/kits/household-kit, writes assets/kits/household-kit
+ASSET_TOOLING_BLENDER=<blender> bun kits/household-kit.ts --textures half  # a quick look, stays in target/kits/household-kit
+# Pictures of everything, from what a build left:
+<blender> -b --factory-startup -P kits/recipes/household_kit_review.py -- target/kits/household-kit/pieces target/kits/household-kit/review
 ```
 
-[asset-tooling](https://github.com/moritzbrantner/asset-tooling) is the tool, not the home of the models: a checkout beside this repository, or at `$ASSET_TOOLING`, runs Blender and writes the bundle. It needs KTX-Software's `ktx` as well.
+[asset-tooling](https://github.com/moritzbrantner/asset-tooling) is the tool, not the home of the models: a checkout beside this repository, with `bun install` done, runs Blender and writes the bundle ([kits, from recipe to game](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/kits-in-games.md)). It needs KTX-Software's `ktx` as well.
 
-The build stops when a piece is missing, has too many triangles, leaves the floor its shape takes, or the kit weighs more than 14 MB. Commit the recipes and `assets/household-kit` together. Files there are named by their contents, so a changed piece adds only itself to the repository; do not commit pictures of the models.
+The build stops when a piece is missing, has too many triangles, leaves the floor its shape takes, or the kit costs more than its budget (`BUDGET` in the script: materials, megabytes of textures and of download). Commit the recipes and `assets/kits/household-kit` together. Files there are named by their contents, so a changed piece adds only itself to the repository; do not commit pictures of the models.
 
 ## Pieces
 

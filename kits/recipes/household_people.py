@@ -1,4 +1,4 @@
-"""Household's people (kit/README.md): a woman, a man and a child in everyday clothes, and what they do all day.
+"""Household's people (kits/household-kit.md): a woman, a man and a child in everyday clothes, and what they do all day.
 
 The bodies are the CC0 Quaternius Universal Base Characters (``superhero-female-fullbody``, ``superhero-male-fullbody``),
 made less heroic: narrower shoulders, slimmer limbs, a slightly larger head, arms at rest beside the body. Clothes are

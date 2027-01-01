@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the page into web/dist: the client for wasm32, bound by the wasm-bindgen CLI that matches
 # Cargo.lock (installed into a cache if the global one is another version), the WebGL 2 fallback
-# (scripts/fetch-webgl.sh), the models (assets/household-kit) and the HUD's font.
+# (scripts/fetch-webgl.sh), the models as one archive (scripts/pack-kits.sh) and the HUD's font.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,8 +32,7 @@ rm -rf web/dist
   target/wasm32-unknown-unknown/release/household_client.wasm
 cp web/index.html web/dist/
 scripts/fetch-webgl.sh
-tar --format=ustar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-  -C assets/household-kit -cf web/dist/household-kit.kit.tar .
+scripts/pack-kits.sh web/dist
 mkdir -p web/dist/fonts
 cp crates/household-client/assets/fonts/* web/dist/fonts/
 echo "web/dist is ready: python3 -m http.server -d web/dist"
